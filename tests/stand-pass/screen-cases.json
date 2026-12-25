@@ -1,0 +1,1723 @@
+{
+  "version": 1,
+  "contract": "tests/stand-pass/CONTRACT.md",
+  "cases": [
+    {
+      "id": "p77-web",
+      "spec": "ntwalk-p77.spec.ts",
+      "title": "p77 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator)"
+      },
+      "walks": "owner: client wizard (who, car, extras, contact way, «Создать заказ»), order wizard, contract sign, inspection photo, stages, handover, salary payout (P72_PHASE a..b3)"
+    },
+    {
+      "id": "p77o-offer",
+      "spec": "ntwalk-p77o.spec.ts",
+      "title": "p77o offer web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "owner sign-in, the offer acceptance screen"
+    },
+    {
+      "id": "p77t-seat2-web",
+      "spec": "ntwalk-p77t.spec.ts",
+      "title": "p77t seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "seat 2 sign-in, settings and the team list, API errors"
+    },
+    {
+      "id": "p77s-seat2-apk",
+      "spec": "ntwalk-p77s.spec.ts",
+      "title": "p77s seat2 apk",
+      "platforms": [
+        "android"
+      ],
+      "targets": {
+        "web": "android-only: seat 2 on the store app (settings, the team list, the add button); the web lane walks seat 2 in p77t",
+        "android": "run"
+      },
+      "walks": "seat 2 on the APK: settings, the team list, the add button"
+    },
+    {
+      "id": "p77v-video",
+      "spec": "ntwalk-p77v.spec.ts",
+      "title": "p77v video",
+      "platforms": [
+        "android"
+      ],
+      "targets": {
+        "web": "android-only: the video recorder of the app camera on the inspection checkpoint; the web lane walks the inspection photo in p77 b1, b2",
+        "android": "run"
+      },
+      "walks": "APK inspection: checklist, checkpoint, record a video"
+    },
+    {
+      "id": "p77m-camera",
+      "spec": "ntwalk-p77m.spec.ts",
+      "title": "p77m gum",
+      "platforms": [
+        "android"
+      ],
+      "targets": {
+        "web": "android-only: a getUserMedia probe of the app WebView itself (no screen); the web lane has the fake camera of its config",
+        "android": "run"
+      },
+      "walks": "APK WebView getUserMedia probe (no screen)"
+    },
+    {
+      "id": "ord-list",
+      "spec": "ntwalk-ord-list.spec.ts",
+      "title": "ord-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-LIST-001E: owner, /orders in the three views, the order of p77 a, the view kept on reload; then the new board, calendar and list (the key orders-views put into the settings answer): held card, refused drop, columns, offline, the six looks of the calendar, search, long press, its sheets, the line of drafts, the three on a computer"
+    },
+    {
+      "id": "ord-list-seat2",
+      "spec": "ntwalk-ord-list-seat2.spec.ts",
+      "title": "ord-list-seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-LIST-002E: seat 2, the list and a direct link to the order"
+    },
+    {
+      "id": "ord-stagechk",
+      "spec": "ntwalk-ord-stagechk.spec.ts",
+      "title": "ord-stagechk web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-STAGECHK-001E: owner, the checklist of a real stage, a tick kept after reload"
+    },
+    {
+      "id": "ord-stagechk-bad",
+      "spec": "ntwalk-ord-stagechk-bad.spec.ts",
+      "title": "ord-stagechk-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-STAGECHK-002E: a stage id that does not exist, «Стадия не найдена»"
+    },
+    {
+      "id": "ord-docs",
+      "spec": "ntwalk-ord-docs.spec.ts",
+      "title": "ord-docs web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-DOCS-001E: the documents list from the server, offline «Повторить», retry online"
+    },
+    {
+      "id": "ord-media",
+      "spec": "ntwalk-ord-media.spec.ts",
+      "title": "ord-media web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-MEDIA-001E: the media route of the order, not the documents"
+    },
+    {
+      "id": "ord-contract-compose",
+      "spec": "ntwalk-ord-contract-compose.spec.ts",
+      "title": "ord-contract-compose web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-CONTRACT-C-001E: «Не хватает для договора», phone and position filled, re-opened"
+    },
+    {
+      "id": "ord-addendum",
+      "spec": "ntwalk-ord-addendum.spec.ts",
+      "title": "ord-addendum web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-ADDENDUM-001E: the advance 0 / 5000 / «Без аванса», the preview «Проверьте соглашение»"
+    },
+    {
+      "id": "ord-handover",
+      "spec": "ntwalk-ord-handover.spec.ts",
+      "title": "ord-handover web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator)"
+      },
+      "walks": "ORD-HANDOVER-001E: the act composed after p77 b3, its photo offline then sent, «Открыть PDF»"
+    },
+    {
+      "id": "ord-insp-complete",
+      "spec": "ntwalk-ord-insp-complete.spec.ts",
+      "title": "ord-insp-complete web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-INSPCOMPLETE-001E: the completion route of a real order, «Заказ не найден» for zzz"
+    },
+    {
+      "id": "cli-list",
+      "spec": "ntwalk-cli-list.spec.ts",
+      "title": "cli-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-LIST-001E: owner, /clients opens (its search field), sections Клиенты, Лиды, Задачи, the search finds the client of p77 a, «Ничего не найдено», the FAB"
+    },
+    {
+      "id": "cli-list-seat2",
+      "spec": "ntwalk-cli-list-seat2.spec.ts",
+      "title": "cli-list-seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-LIST-002E: seat 2, /clients opens (its search field), the search; names and the FAB noted by rights; a seat with no clients right gets the no-access screen: a NOTE, the list part not walked"
+    },
+    {
+      "id": "cli-detail",
+      "spec": "ntwalk-cli-detail.spec.ts",
+      "title": "cli-detail web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-DETAIL-001E: owner, the read card of the p77 a client from the search: h1 name, «Визит» and «Заказ», the car, «История (N)», reload; «Меню» -> «Изменить» form with the surname, left unsaved"
+    },
+    {
+      "id": "cli-detail-bad",
+      "spec": "ntwalk-cli-detail-bad.spec.ts",
+      "title": "cli-detail-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-DETAIL-002E: owner, /clients/zzz shows «Клиент не найден», no card, the list after"
+    },
+    {
+      "id": "bkg-new",
+      "spec": "ntwalk-bkg-new.spec.ts",
+      "title": "bkg-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "BKG-NEW-001E: owner, «Визит» from the card, date prefilled, «Визит запланирован», its row on the card, one visit stored"
+    },
+    {
+      "id": "bkg-new-gap",
+      "spec": "ntwalk-bkg-new-gap.spec.ts",
+      "title": "bkg-new-gap web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "BKG-NEW-002E: owner, /bookings/new client step, «Клиенты не найдены», empty date disables save, nothing stored"
+    },
+    {
+      "id": "bkg-detail",
+      "spec": "ntwalk-bkg-detail.spec.ts",
+      "title": "bkg-detail web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "BKG-DETAIL-001E: owner, the planned visit row of the card (NEED without one): «Визит», «Запланирован», «Детали», reload"
+    },
+    {
+      "id": "bkg-detail-bad",
+      "spec": "ntwalk-bkg-detail-bad.spec.ts",
+      "title": "bkg-detail-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "BKG-DETAIL-002E: owner, /bookings/zzz shows «Визит не найден», the list after"
+    },
+    {
+      "id": "set-svc-list",
+      "spec": "ntwalk-set-svc-list.spec.ts",
+      "title": "set-svc-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SVC-001E: owner, /settings/services: «Каталог услуг», the menu (expert, Excel, sections), the studio services, reload"
+    },
+    {
+      "id": "set-svc-new",
+      "spec": "ntwalk-set-svc-new.spec.ts",
+      "title": "set-svc-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SVC-002E: owner adds «T10-1 Мойка» 1500 in a section: toast, stored once, listed after reload, then removed"
+    },
+    {
+      "id": "set-svc-bad",
+      "spec": "ntwalk-set-svc-bad.spec.ts",
+      "title": "set-svc-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SVC-003E: owner, /settings/services/zzz shows «Услуга не найдена», back leads to the catalog"
+    },
+    {
+      "id": "set-cat-list",
+      "spec": "ntwalk-set-cat-list.spec.ts",
+      "title": "set-cat-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-CAT-001E: owner, /settings/categories: «Категории каталога», a row per section, «Выше»/«Ниже», the repeat field behind the row toggle"
+    },
+    {
+      "id": "set-cat-new",
+      "spec": "ntwalk-set-cat-new.spec.ts",
+      "title": "set-cat-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-CAT-002E: owner makes «T10-2 Полировка» repeat 365: idle with no name, toast, stored once with a chain, a duplicate refused, then removed"
+    },
+    {
+      "id": "set-bay-list",
+      "spec": "ntwalk-set-bay-list.spec.ts",
+      "title": "set-bay-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-BAY-001E: owner, /settings/workbays: «Боксы», the bays or «Пока нет боксов», «Добавить бокс»"
+    },
+    {
+      "id": "set-bay-new",
+      "spec": "ntwalk-set-bay-new.spec.ts",
+      "title": "set-bay-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-BAY-002E: owner adds «T10-3 Бокс» 2 places and a colour: empty name refused, toast, stored once, listed, then removed"
+    },
+    {
+      "id": "set-bay-bad",
+      "spec": "ntwalk-set-bay-bad.spec.ts",
+      "title": "set-bay-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-BAY-003E: owner, /settings/workbays/zzz shows «Бокс не найден», «К списку боксов» leads back"
+    },
+    {
+      "id": "set-mst-list",
+      "spec": "ntwalk-set-mst-list.spec.ts",
+      "title": "set-mst-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-MST-001E: owner, /settings/masters lands on /settings/employees «Команда», no loop"
+    },
+    {
+      "id": "set-mst-new",
+      "spec": "ntwalk-set-mst-new.spec.ts",
+      "title": "set-mst-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-MST-002E: owner, /settings/masters/new lands on /settings/employees «Команда», no loop"
+    },
+    {
+      "id": "set-mst-id",
+      "spec": "ntwalk-set-mst-id.spec.ts",
+      "title": "set-mst-id web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-MST-003E: owner, /settings/masters/<employee> lands on /settings/employees «Команда», no loop"
+    },
+    {
+      "id": "set-role-list",
+      "spec": "ntwalk-set-role-list.spec.ts",
+      "title": "set-role-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-ROLE-001E: owner, /settings/roles: «Роли и доступ», the roles or «Ролей пока нет», «Новая роль»"
+    },
+    {
+      "id": "set-role-list-seat2",
+      "spec": "ntwalk-set-role-list-seat2.spec.ts",
+      "title": "set-role-list-seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-ROLE-001E: seat 2, /settings/roles opens clean or refuses clean, what it sees noted"
+    },
+    {
+      "id": "set-role-new",
+      "spec": "ntwalk-set-role-new.spec.ts",
+      "title": "set-role-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-ROLE-002E: owner makes «T10-4 Приёмщик»: from scratch refused, on a base «Роль создана», stored once with rights, then removed"
+    },
+    {
+      "id": "set-role-bad",
+      "spec": "ntwalk-set-role-bad.spec.ts",
+      "title": "set-role-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-ROLE-003E: owner, /settings/roles/zzz shows «Роль не найдена», «← К ролям» leads back"
+    },
+    {
+      "id": "set-spec-list",
+      "spec": "ntwalk-set-spec-list.spec.ts",
+      "title": "set-spec-list web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SPEC-001E: owner, /settings/specialties: «Специальности», the list or «Специальностей пока нет», «Новая специальность»"
+    },
+    {
+      "id": "set-spec-new",
+      "spec": "ntwalk-set-spec-new.spec.ts",
+      "title": "set-spec-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SPEC-002E: owner makes «T10-5 Детейлер» with one skill: toast, stored once, listed, then «Удалить специальность» removes it"
+    },
+    {
+      "id": "set-spec-bad",
+      "spec": "ntwalk-set-spec-bad.spec.ts",
+      "title": "set-spec-bad web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SPEC-003E: owner, /settings/specialties/zzz shows «Специальность не найдена», «← К специальностям» leads back"
+    },
+    {
+      "id": "set-emp-new",
+      "spec": "ntwalk-set-emp-new.spec.ts",
+      "title": "set-emp-new web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-EMP-001E: owner, the new employee wizard: «Кто это», «Далее» only with a name, «Что умеет», back out, no employee made"
+    },
+    {
+      "id": "set-emp-form",
+      "spec": "ntwalk-set-emp-form.spec.ts",
+      "title": "set-emp-form web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-EMP-002E: owner opens seat 2: «Имя», «Оклад и надбавки», an edit shows «Есть несохранённые изменения», leaving saves nothing"
+    },
+    {
+      "id": "set-stg-lib",
+      "spec": "ntwalk-set-stg-lib.spec.ts",
+      "title": "set-stg-lib web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-STG-001E: owner, /settings/stages: system stages locked, a blank row refused, «T10-7 Сушка» saved once, reload, then removed"
+    },
+    {
+      "id": "set-fnl",
+      "spec": "ntwalk-set-fnl.spec.ts",
+      "title": "set-fnl web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-FNL-001E: owner, /settings/funnel: outcome stages locked, blank and repeated names idle the save, «T11-1 Перезвонить» saved, reload, removed in a finally"
+    },
+    {
+      "id": "set-cwk",
+      "spec": "ntwalk-set-cwk.spec.ts",
+      "title": "set-cwk web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-CWK-001E: owner, /settings/client-work: 0, -1 and empty never stored, 3/4/120 stored and shown after a reload, the values put back in a finally"
+    },
+    {
+      "id": "set-omn",
+      "spec": "ntwalk-set-omn.spec.ts",
+      "title": "set-omn web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-OMN-001E: owner, /settings/order-money: «Учитывать расходы» flipped, the cost field follows on the service form, service costs kept, put back in a finally"
+    },
+    {
+      "id": "set-doc",
+      "spec": "ntwalk-set-doc.spec.ts",
+      "title": "set-doc web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-DOC-001E: owner, /settings/document-templates: an empty payment line refused, a handover term stored only there, both put back in a finally"
+    },
+    {
+      "id": "set-doc-seat2",
+      "spec": "ntwalk-set-doc-seat2.spec.ts",
+      "title": "set-doc-seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-DOC-001E seat 2: the document templates screen by link, no save without the right"
+    },
+    {
+      "id": "set-cls",
+      "spec": "ntwalk-set-cls.spec.ts",
+      "title": "set-cls web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-CLS-001E: owner, /settings/car-classes: blank and repeated names refused, «T11-3 Класс» added, renamed, reload, removed; the price switch put back in a finally"
+    },
+    {
+      "id": "set-exp",
+      "spec": "ntwalk-set-exp.spec.ts",
+      "title": "set-exp web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: download: a WebView download goes to the app DownloadListener, so CDP sends no download event (lacks: adb pull of the saved file from the device Download folder after the press, read like the web download)"
+      },
+      "walks": "SET-EXP-001E: owner, /settings/export: the .xlsx with four sheets and the code headers, the .json copy, offline refused, no stack trace"
+    },
+    {
+      "id": "set-exp-seat2",
+      "spec": "ntwalk-set-exp-seat2.spec.ts",
+      "title": "set-exp-seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: download: a WebView download goes to the app DownloadListener, so CDP sends no download event (lacks: adb pull of the saved file from the device Download folder after the press, read like the web download)"
+      },
+      "walks": "SET-EXP-001E seat 2: the refusal line without the right, or the staff note and no price seat 2 does not hold"
+    },
+    {
+      "id": "set-imp",
+      "spec": "ntwalk-set-imp.spec.ts",
+      "title": "set-imp web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-IMP-001E: owner, /settings/import: three cards with their lines, each opens its screen, none «скоро»"
+    },
+    {
+      "id": "set-imp-cli",
+      "spec": "ntwalk-set-imp-cli.spec.ts",
+      "title": "set-imp-cli web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator) | download: a WebView download goes to the app DownloadListener, so CDP sends no download event (lacks: adb pull of the saved file from the device Download folder after the press, read like the web download)"
+      },
+      "walks": "SET-IMP-002E: owner imports a walk-built file: template headers, bad files refused, 2 new + 1 error, dups on the second pass; every T11 client removed, count back"
+    },
+    {
+      "id": "set-imp-svc",
+      "spec": "ntwalk-set-imp-svc.spec.ts",
+      "title": "set-imp-svc web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator) | download: a WebView download goes to the app DownloadListener, so CDP sends no download event (lacks: adb pull of the saved file from the device Download folder after the press, read like the web download)"
+      },
+      "walks": "SET-IMP-003E: owner imports a walk-built file: 2 new in a new section, 4 error rows named; every T11 service and the section removed, counts back"
+    },
+    {
+      "id": "set-imp-emp",
+      "spec": "ntwalk-set-imp-emp.spec.ts",
+      "title": "set-imp-emp web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator) | download: a WebView download goes to the app DownloadListener, so CDP sends no download event (lacks: adb pull of the saved file from the device Download folder after the press, read like the web download)"
+      },
+      "walks": "SET-IMP-004E: owner imports a walk-built file: 2 new (one contractor), 2 error rows; every T11 employee archived, active count back"
+    },
+    {
+      "id": "set-ins",
+      "spec": "ntwalk-set-ins.spec.ts",
+      "title": "set-ins web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-INS-001E: owner, /settings/inspections: the two rows with counts that match the store, each opens its list"
+    },
+    {
+      "id": "set-ins-tpl",
+      "spec": "ntwalk-set-ins-tpl.spec.ts",
+      "title": "set-ins-tpl web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-INS-002E: owner adds «T11-13 Чек-лист» with one point, hides and shows it, deletes it with the dialog; count back"
+    },
+    {
+      "id": "set-ins-tpl-edit",
+      "spec": "ntwalk-set-ins-tpl-edit.spec.ts",
+      "title": "set-ins-tpl-edit web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-INS-003E: owner edits «T11-14 Чек-лист»: default idle with no points, unnamed and repeated points idle the save, reorder, delete, stored order; removed after"
+    },
+    {
+      "id": "set-ins-dmg",
+      "spec": "ntwalk-set-ins-dmg.spec.ts",
+      "title": "set-ins-dmg web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-INS-004E: owner, damage types: blank and repeated names idle the save, «T11-15 Вмятина» stored, reload, removed and saved"
+    },
+    {
+      "id": "set-syn",
+      "spec": "ntwalk-set-syn.spec.ts",
+      "title": "set-syn web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SYN-001E: owner, /settings/sync: status, sync now, offline line and idle button, the report sheet and the reset dialog opened and closed, nothing sent or reset"
+    },
+    {
+      "id": "set-upl",
+      "spec": "ntwalk-set-upl.spec.ts",
+      "title": "set-upl web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-UPL-001E: owner, /uploads: empty state or «Повторить всё»; the holder row is native only (NOTE)"
+    },
+    {
+      "id": "set-sup",
+      "spec": "ntwalk-set-sup.spec.ts",
+      "title": "set-sup web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: external-app: a t.me link leaves the WebView for an Android intent (Telegram or the browser app), so no page event comes (lacks: adb read of the resumed activity (dumpsys activity activities) after the press, then KEYCODE_BACK into the app)"
+      },
+      "walks": "SET-SUP-001E: owner, /settings/support: the bot opens in a tab closed at once, the code card copies; no ticket or message sent"
+    },
+    {
+      "id": "set-sup-seat2",
+      "spec": "ntwalk-set-sup-seat2.spec.ts",
+      "title": "set-sup-seat2 web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SUP-001E seat 2: support by link, the write button on view, not pressed"
+    },
+    {
+      "id": "sh-auth-inv",
+      "spec": "ntwalk-sh-auth-inv.spec.ts",
+      "title": "sh-auth-inv web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "AUTH-INV-001E: signed out, no token and a junk token refused (server first, no login made); used/expired/archived need tokens; a valid token only from STAND_PASS_INVITE, never accepted"
+    },
+    {
+      "id": "sh-auth-inv-in",
+      "spec": "ntwalk-sh-auth-inv-in.spec.ts",
+      "title": "sh-auth-inv-in web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "AUTH-INV-002E: owner signed in opens an invite: «На этом устройстве выполнен вход как», «Выйти и продолжить», no form; not pressed"
+    },
+    {
+      "id": "sh-auth-sel",
+      "spec": "ntwalk-sh-auth-sel.spec.ts",
+      "title": "sh-auth-sel android",
+      "platforms": [
+        "android"
+      ],
+      "targets": {
+        "web": "android-only: /seller is a route of the store app bundle only (routes.tsx); its web side is walked by sh-shl-wild-out",
+        "android": "run"
+      },
+      "walks": "AUTH-SEL-001E: APK /seller: «О продавце», five requisite rows, no empty or dash value, two links"
+    },
+    {
+      "id": "sh-auth-rec",
+      "spec": "ntwalk-sh-auth-rec.spec.ts",
+      "title": "sh-auth-rec web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "AUTH-REC-001E: /auth/recovery with no mail link: «Смена пароля», the stale-link text, no field; a real reset not walked"
+    },
+    {
+      "id": "sh-shl-root",
+      "spec": "ntwalk-sh-shl-root.spec.ts",
+      "title": "sh-shl-root web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SHL-ROOT-001E: owner «/» lands on /clients, holds over a reload, back never stays on «/»"
+    },
+    {
+      "id": "sh-shl-wild",
+      "spec": "ntwalk-sh-shl-wild.spec.ts",
+      "title": "sh-shl-wild web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SHL-WILD-001E: owner, an unknown path lands on /clients; no 404, no router error"
+    },
+    {
+      "id": "sh-shl-wild-out",
+      "spec": "ntwalk-sh-shl-wild-out.spec.ts",
+      "title": "sh-shl-wild-out web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SHL-WILD-002E: signed out, an unknown path and /seller on the web land on /login and hold"
+    },
+    {
+      "id": "sh-onb-ent",
+      "spec": "ntwalk-sh-onb-ent.spec.ts",
+      "title": "sh-onb-ent web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ONB-ENT-001E: finished pair studio: «Студия готова!», «Что дальше», not sent into a step; the fresh half not exercised"
+    },
+    {
+      "id": "sh-onb-all",
+      "spec": "ntwalk-sh-onb-all.spec.ts",
+      "title": "sh-onb-all web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ONB-ALL-001E: «Все шаги», «Готово N из M», «Необязательно, но полезно»; read only"
+    },
+    {
+      "id": "sh-onb-stp",
+      "spec": "ntwalk-sh-onb-stp.spec.ts",
+      "title": "sh-onb-stp web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ONB-STP-001E: /onboarding/step unknown id and a real id in a finished studio leave the step route, hold, not blank; the open frame not exercised"
+    },
+    {
+      "id": "sh-ntf-lst",
+      "spec": "ntwalk-sh-ntf-lst.spec.ts",
+      "title": "sh-ntf-lst web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "NTF-LST-001E: «Уведомления», the list or «Уведомлений нет», the push row; «Включить» not pressed"
+    },
+    {
+      "id": "sh-ntf-go",
+      "spec": "ntwalk-sh-ntf-go.spec.ts",
+      "title": "sh-ntf-go web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "NTF-GO-001E: /go with no target goes to next; a junk target «Переключаем точку…», the timeout toast, /notifications; 2 points not exercised"
+    },
+    {
+      "id": "sh-doc-anx",
+      "spec": "ntwalk-sh-doc-anx.spec.ts",
+      "title": "sh-doc-anx web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "DOC-ANX-001E: own T12 order (removed after): «Акт осмотра», «ещё не напечатан», no PDF, no photo step"
+    },
+    {
+      "id": "sh-doc-ref",
+      "spec": "ntwalk-sh-doc-ref.spec.ts",
+      "title": "sh-doc-ref web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "DOC-REF-001E: own T12 order (removed after): open = «Заказ не отменён…»; cancelled by the client, no contract = «Договор не подписан…»"
+    },
+    {
+      "id": "sh-stu-red-an",
+      "spec": "ntwalk-sh-stu-red-an.spec.ts",
+      "title": "sh-stu-red-an web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "STU-RED-001E: /analytics to /studio?tab=summary, «Сводка», back not to /analytics"
+    },
+    {
+      "id": "sh-stu-red-pay",
+      "spec": "ntwalk-sh-stu-red-pay.spec.ts",
+      "title": "sh-stu-red-pay web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "STU-RED-002E: /payouts: owner to tab=payouts; seat 2 lands on the hub"
+    },
+    {
+      "id": "sh-stu-red-off",
+      "spec": "ntwalk-sh-stu-red-off.spec.ts",
+      "title": "sh-stu-red-off web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "STU-RED-003E: /settings/timeoff to /studio?tab=timeoff"
+    },
+    {
+      "id": "sh-set-acc",
+      "spec": "ntwalk-sh-set-acc.spec.ts",
+      "title": "sh-set-acc web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: second-context: the app WebView has one browser context; CDP cannot open a fresh one for a second sign-in (lacks: the read-back as a sign-out and sign-in in the same WebView (android.ts signOutNative, signInNative), then the walk account again)"
+      },
+      "walks": "SET-ACC-001E: «Мой профиль», «Логин»; seat 2 password: 7 refused, a new one accepted, the file one set back"
+    },
+    {
+      "id": "sh-set-stu",
+      "spec": "ntwalk-sh-set-stu.spec.ts",
+      "title": "sh-set-stu web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-STU-001E: studio name to «T12-2» by «Сохранить и закрыть», holds over a reload, saved back"
+    },
+    {
+      "id": "sh-set-stu-hours",
+      "spec": "ntwalk-sh-set-stu-hours.spec.ts",
+      "title": "sh-set-stu-hours web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-STU-002E: «Часы работы», Monday first, Sunday flipped and saved, holds over a reload, flipped back"
+    },
+    {
+      "id": "sh-set-stu-pts",
+      "spec": "ntwalk-sh-set-stu-pts.spec.ts",
+      "title": "sh-set-stu-pts web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-STU-003E: «Студии и точки», «Владелец», the «Новая точка» form opened and closed; seat 2 «Сотрудник»; create not exercised"
+    },
+    {
+      "id": "sh-set-sec",
+      "spec": "ntwalk-sh-set-sec.spec.ts",
+      "title": "sh-set-sec web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "SET-SEC-001E: unknown section «Здесь пока нечего настраивать.», no input; company section title and items"
+    },
+    {
+      "id": "sh-set-app",
+      "spec": "ntwalk-sh-set-app.spec.ts",
+      "title": "sh-set-app web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator)"
+      },
+      "walks": "SET-APP-001E: «Приложение» blocks; brand colour saved, holds, saved back; a small logo put and removed when none"
+    }
+  ],
+  "screens": {
+    "src/app/components/auth/InviteAccept.tsx": [
+      "sh-auth-inv",
+      "sh-auth-inv-in"
+    ],
+    "src/app/components/auth/Login.tsx": [
+      "p77-web",
+      "p77o-offer",
+      "p77t-seat2-web"
+    ],
+    "src/app/components/auth/PasswordRecovery.tsx": [
+      "sh-auth-rec"
+    ],
+    "src/app/components/auth/ProtectedRoute.tsx": [
+      "sh-shl-root",
+      "sh-shl-wild",
+      "sh-shl-wild-out"
+    ],
+    "src/app/components/auth/SellerInfo.tsx": [
+      "sh-auth-sel"
+    ],
+    "src/app/components/bookings/BookingDetail.tsx": [
+      "bkg-detail",
+      "bkg-detail-bad"
+    ],
+    "src/app/components/bookings/CreateBooking.tsx": [
+      "bkg-new",
+      "bkg-new-gap"
+    ],
+    "src/app/components/clients/CarMarks.tsx": [
+      "cli-detail",
+      "cli-detail-bad"
+    ],
+    "src/app/components/clients/CarRow.tsx": [
+      "cli-detail",
+      "cli-detail-bad"
+    ],
+    "src/app/components/clients/ClientCardSurface.tsx": [
+      "cli-detail",
+      "cli-detail-bad"
+    ],
+    "src/app/components/clients/ClientDetails.tsx": [
+      "cli-detail",
+      "cli-detail-bad"
+    ],
+    "src/app/components/clients/ClientFunnelBlock.tsx": [
+      "cli-detail"
+    ],
+    "src/app/components/clients/ClientHistory.tsx": [
+      "cli-detail"
+    ],
+    "src/app/components/clients/ClientList.tsx": [
+      "cli-list",
+      "cli-list-seat2"
+    ],
+    "src/app/components/clients/ClientSectionSwitcher.tsx": [
+      "cli-list",
+      "cli-list-seat2"
+    ],
+    "src/app/components/clients/CreateClient.tsx": [
+      "p77-web"
+    ],
+    "src/app/components/clients/DeletedClientCard.tsx": [
+      "cli-detail",
+      "cli-detail-bad"
+    ],
+    "src/app/components/clients/DupHint.tsx": [
+      "cli-detail",
+      "p77-web"
+    ],
+    "src/app/components/clients/NoAccessScreen.tsx": [
+      "cli-list-seat2"
+    ],
+    "src/app/components/clients/ResultSheet.tsx": [
+      "cli-list",
+      "cli-detail"
+    ],
+    "src/app/components/clients/SwipeTask.tsx": [
+      "cli-list"
+    ],
+    "src/app/components/clients/TaskStack.tsx": [
+      "cli-list"
+    ],
+    "src/app/components/clients/VipMark.tsx": [
+      "cli-list",
+      "cli-detail"
+    ],
+    "src/app/components/notifications/SwitchStudioRedirect.tsx": [
+      "sh-ntf-go"
+    ],
+    "src/app/components/NotificationsScreen.tsx": [
+      "sh-ntf-lst"
+    ],
+    "src/app/components/offer/OfferAcceptanceScreen.tsx": [
+      "p77o-offer"
+    ],
+    "src/app/components/onboarding/OnboardingEntry.tsx": [
+      "sh-onb-ent"
+    ],
+    "src/app/components/onboarding/OnboardingLayout.tsx": [
+      "sh-onb-all",
+      "sh-onb-ent",
+      "sh-onb-stp"
+    ],
+    "src/app/components/onboarding/OnboardingMap.tsx": [
+      "sh-onb-all"
+    ],
+    "src/app/components/onboarding/OnboardingStepScreen.tsx": [
+      "sh-onb-stp"
+    ],
+    "src/app/components/orders/board/BoardLayoutSheet.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/board/BoardNotice.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/board/BoardOrderCard.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/board/BoardScreen.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/board/BoardStage.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/board/DropPlace.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/board/OfflineStrip.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/CalendarBlocks.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/CalendarHeader.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/CalendarScreen.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/CalendarSheets.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/ColumnsGrid.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/LookSheet.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/MonthGrid.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/RowsGrid.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/StackGrid.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/calendar/StudioTimeChip.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/AcceptanceChecks.tsx": [
+      "ord-stagechk",
+      "ord-stagechk-bad"
+    ],
+    "src/app/components/orders/CreateOrder.tsx": [
+      "p77-web"
+    ],
+    "src/app/components/orders/create/CarYearPanel.tsx": [
+      "p77-web"
+    ],
+    "src/app/components/orders/documents/AddendumStepScreen.tsx": [
+      "ord-addendum"
+    ],
+    "src/app/components/orders/documents/AnnexStepScreen.tsx": [
+      "sh-doc-anx"
+    ],
+    "src/app/components/orders/documents/ContractComposeScreen.tsx": [
+      "ord-contract-compose"
+    ],
+    "src/app/components/orders/documents/ContractStepScreen.tsx": [
+      "p77-web"
+    ],
+    "src/app/components/orders/documents/DocPreviewBox.tsx": [
+      "ord-contract-compose",
+      "ord-addendum",
+      "ord-handover",
+      "sh-doc-ref"
+    ],
+    "src/app/components/orders/documents/HandoverStepScreen.tsx": [
+      "ord-handover"
+    ],
+    "src/app/components/orders/documents/OrderDocumentsScreen.tsx": [
+      "ord-docs",
+      "ord-media"
+    ],
+    "src/app/components/orders/documents/RefusalStepScreen.tsx": [
+      "sh-doc-ref"
+    ],
+    "src/app/components/orders/DraftLine.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/FirstOpenHint.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/inspection/OrderInspectionChecklistRoute.tsx": [
+      "p77v-video"
+    ],
+    "src/app/components/orders/inspection/OrderInspectionCheckpointRoute.tsx": [
+      "p77-web",
+      "p77v-video"
+    ],
+    "src/app/components/orders/inspection/OrderInspectionCompleteRoute.tsx": [
+      "ord-insp-complete"
+    ],
+    "src/app/components/orders/inspection/OrderInspectionScreen.tsx": [
+      "p77-web",
+      "p77v-video"
+    ],
+    "src/app/components/orders/list/ListScreen.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/list/ListSheets.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/list/OrderRow.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/list/useListStageMove.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/MenuFold.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/OrderDetails.tsx": [
+      "p77-web",
+      "p77v-video"
+    ],
+    "src/app/components/orders/OrdersEdgeFab.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/OrdersPage.tsx": [
+      "ord-list",
+      "ord-list-seat2"
+    ],
+    "src/app/components/orders/OrderStageChecklistScreen.tsx": [
+      "ord-stagechk",
+      "ord-stagechk-bad"
+    ],
+    "src/app/components/orders/OrdersViewsPage.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/OrdersViewTabs.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/orders/useDrafts.tsx": [
+      "ord-list"
+    ],
+    "src/app/components/settings/AppSettings.tsx": [
+      "sh-set-app"
+    ],
+    "src/app/components/settings/CarClassesSettings.tsx": [
+      "set-cls"
+    ],
+    "src/app/components/settings/CategoryConstructor.tsx": [
+      "set-cat-new"
+    ],
+    "src/app/components/settings/CategorySettings.tsx": [
+      "set-cat-list"
+    ],
+    "src/app/components/settings/ClientWorkSettings.tsx": [
+      "set-cwk"
+    ],
+    "src/app/components/settings/company/CompanyWorkingHours.tsx": [
+      "sh-set-stu-hours"
+    ],
+    "src/app/components/settings/DamageTypeList.tsx": [
+      "set-ins-dmg"
+    ],
+    "src/app/components/settings/DocumentTemplatesSettings.tsx": [
+      "set-doc",
+      "set-doc-seat2"
+    ],
+    "src/app/components/settings/EmployeeForm.tsx": [
+      "set-emp-form"
+    ],
+    "src/app/components/settings/EmployeeList.tsx": [
+      "p77s-seat2-apk",
+      "p77t-seat2-web",
+      "set-mst-id",
+      "set-mst-list",
+      "set-mst-new"
+    ],
+    "src/app/components/settings/EmployeeOnboardingWizard.tsx": [
+      "set-emp-new"
+    ],
+    "src/app/components/settings/employeeForm/EmployeeCardGate.tsx": [
+      "set-emp-form"
+    ],
+    "src/app/components/settings/ExportData.tsx": [
+      "set-exp",
+      "set-exp-seat2"
+    ],
+    "src/app/components/settings/FunnelSettings.tsx": [
+      "set-fnl"
+    ],
+    "src/app/components/settings/ImportClients.tsx": [
+      "set-imp-cli"
+    ],
+    "src/app/components/settings/ImportEmployees.tsx": [
+      "set-imp-emp"
+    ],
+    "src/app/components/settings/ImportHub.tsx": [
+      "set-imp"
+    ],
+    "src/app/components/settings/ImportServices.tsx": [
+      "set-imp-svc"
+    ],
+    "src/app/components/settings/InspectionSettingsHub.tsx": [
+      "set-ins"
+    ],
+    "src/app/components/settings/InspectionCheckpointToggles.tsx": [
+      "set-ins-tpl-edit"
+    ],
+    "src/app/components/settings/InspectionTemplateEdit.tsx": [
+      "set-ins-tpl-edit"
+    ],
+    "src/app/components/settings/InspectionTemplateList.tsx": [
+      "set-ins-tpl"
+    ],
+    "src/app/components/settings/MyStudios.tsx": [
+      "sh-set-stu-pts"
+    ],
+    "src/app/components/settings/OrderMoneySettings.tsx": [
+      "set-omn"
+    ],
+    "src/app/components/settings/PendingUploads.tsx": [
+      "set-upl"
+    ],
+    "src/app/components/settings/RoleForm.tsx": [
+      "set-role-bad",
+      "set-role-new"
+    ],
+    "src/app/components/settings/RoleList.tsx": [
+      "set-role-list",
+      "set-role-list-seat2"
+    ],
+    "src/app/components/settings/ServiceCatalog.tsx": [
+      "set-svc-list"
+    ],
+    "src/app/components/settings/ServiceForm.tsx": [
+      "set-svc-bad",
+      "set-svc-new"
+    ],
+    "src/app/components/settings/Settings.tsx": [
+      "p77s-seat2-apk",
+      "p77t-seat2-web"
+    ],
+    "src/app/components/settings/SettingsSection.tsx": [
+      "sh-set-sec"
+    ],
+    "src/app/components/settings/SpecialtyForm.tsx": [
+      "set-spec-bad",
+      "set-spec-new"
+    ],
+    "src/app/components/settings/SpecialtyList.tsx": [
+      "set-spec-list"
+    ],
+    "src/app/components/settings/StageCatalogSettings.tsx": [
+      "set-stg-lib"
+    ],
+    "src/app/components/settings/StudioSettings.tsx": [
+      "sh-set-stu"
+    ],
+    "src/app/components/settings/SupportSettings.tsx": [
+      "set-sup",
+      "set-sup-seat2"
+    ],
+    "src/app/components/settings/SyncSettings.tsx": [
+      "set-syn"
+    ],
+    "src/app/components/settings/UserProfile.tsx": [
+      "sh-set-acc"
+    ],
+    "src/app/components/settings/WorkBayForm.tsx": [
+      "set-bay-bad",
+      "set-bay-new"
+    ],
+    "src/app/components/settings/WorkBayList.tsx": [
+      "set-bay-list"
+    ],
+    "src/app/components/studio/StudioHub.tsx": [
+      "p77-web"
+    ]
+  },
+  "noCase": {
+    "screens": [
+      "src/app/components/AppUpdateNotice.tsx",
+      "src/app/components/AuthRecoveryBanner.tsx",
+      "src/app/components/CarClassWindow.tsx",
+      "src/app/components/ContractsOffWindow.tsx",
+      "src/app/components/EnablePushBanner.tsx",
+      "src/app/components/EnvMismatchGuard.tsx",
+      "src/app/components/ForcedUpdateOverlay.tsx",
+      "src/app/components/InstallLandingPage.tsx",
+      "src/app/components/LinkShareMenuHost.tsx",
+      "src/app/components/MovedBanner.tsx",
+      "src/app/components/PwaDrainScreen.tsx",
+      "src/app/components/PwaStoreBanner.tsx",
+      "src/app/components/Root.tsx",
+      "src/app/components/RootLoadingStates.tsx",
+      "src/app/components/StageBadge.tsx",
+      "src/app/components/StuckRecoveryDialog.tsx",
+      "src/app/components/SyncIndicator.tsx",
+      "src/app/components/analytics/AnalyticsPage.tsx",
+      "src/app/components/auth/PasswordGenerate.tsx",
+      "src/app/components/bookings/CompleteVisitDialog.tsx",
+      "src/app/components/bookings/VisitClaimedDialog.tsx",
+      "src/app/components/bookings/VisitServicesBayFields.tsx",
+      "src/app/components/clients/CarIdentField.tsx",
+      "src/app/components/clients/ClientAddressCompanyFields.tsx",
+      "src/app/components/clients/NextContactCard.tsx",
+      "src/app/components/clients/clientFormFields.tsx",
+      "src/app/components/clients/createClient/CarStep.tsx",
+      "src/app/components/clients/createClient/ContactMethodStep.tsx",
+      "src/app/components/clients/createClient/CreateClientSheets.tsx",
+      "src/app/components/clients/createClient/ExtrasStep.tsx",
+      "src/app/components/clients/createClient/WhoStep.tsx",
+      "src/app/components/drafts/DraftsBlock.tsx",
+      "src/app/components/install/BrowserPaths.tsx",
+      "src/app/components/install/DefaultInstallPath.tsx",
+      "src/app/components/install/DrainStorePath.tsx",
+      "src/app/components/install/InAppBrowserPath.tsx",
+      "src/app/components/install/InstalledPaths.tsx",
+      "src/app/components/install/StoreLinks.tsx",
+      "src/app/components/notifications/NotifBell.tsx",
+      "src/app/components/onboarding/EmployeeOnboarding.tsx",
+      "src/app/components/onboarding/OnboardingEscapeHatch.tsx",
+      "src/app/components/onboarding/OnboardingOfflineHint.tsx",
+      "src/app/components/onboarding/OnboardingReminderCard.tsx",
+      "src/app/components/onboarding/StudioSetupPending.tsx",
+      "src/app/components/orders/CalendarView.tsx",
+      "src/app/components/orders/ClassChips.tsx",
+      "src/app/components/orders/ContractRequiredDialog.tsx",
+      "src/app/components/orders/DayView.tsx",
+      "src/app/components/orders/EditServiceDrawer.tsx",
+      "src/app/components/orders/KanbanBoard.tsx",
+      "src/app/components/orders/KanbanCard.tsx",
+      "src/app/components/orders/KanbanColumn.tsx",
+      "src/app/components/orders/MonthView.tsx",
+      "src/app/components/orders/NewContractorForm.tsx",
+      "src/app/components/orders/OrderAcceptancePanel.tsx",
+      "src/app/components/orders/OrderItemsList.tsx",
+      "src/app/components/orders/OrderJournalCard.tsx",
+      "src/app/components/orders/OrderList.tsx",
+      "src/app/components/orders/OrderServicesSection.tsx",
+      "src/app/components/orders/OrderStageAssignees.tsx",
+      "src/app/components/orders/PeopleWeekView.tsx",
+      "src/app/components/orders/ServiceConsentDialog.tsx",
+      "src/app/components/orders/ServiceSearchPanel.tsx",
+      "src/app/components/orders/ServiceWarrantyRow.tsx",
+      "src/app/components/orders/StageJumpConfirmDialog.tsx",
+      "src/app/components/orders/StageSearchPanel.tsx",
+      "src/app/components/orders/StageSharesEditor.tsx",
+      "src/app/components/orders/StudioTimeHint.tsx",
+      "src/app/components/orders/ViewSwitcher.tsx",
+      "src/app/components/orders/WeekView.tsx",
+      "src/app/components/orders/create/StageAssigneeDraftPicker.tsx",
+      "src/app/components/orders/create/StepClient.tsx",
+      "src/app/components/orders/create/StepExtras.tsx",
+      "src/app/components/orders/create/StepInspection.tsx",
+      "src/app/components/orders/create/StepSchedule.tsx",
+      "src/app/components/orders/create/StepServices.tsx",
+      "src/app/components/orders/create/StepStages.tsx",
+      "src/app/components/orders/dayView/DayNoBaysScreen.tsx",
+      "src/app/components/orders/dayView/DayOrderCard.tsx",
+      "src/app/components/orders/dayView/DaySelectionBar.tsx",
+      "src/app/components/orders/dayView/DayUnplannedBar.tsx",
+      "src/app/components/orders/details/CompactInfoCard.tsx",
+      "src/app/components/orders/details/DocsPhotoViewer.tsx",
+      "src/app/components/orders/details/InspectionActSend.tsx",
+      "src/app/components/orders/details/InspectionResultsCard.tsx",
+      "src/app/components/orders/details/IntakeShotsCard.tsx",
+      "src/app/components/orders/details/LateInspectionCard.tsx",
+      "src/app/components/orders/details/OrderClassBlock.tsx",
+      "src/app/components/orders/details/OrderFilesSection.tsx",
+      "src/app/components/orders/details/PdfViewer.tsx",
+      "src/app/components/orders/details/PlanningFields.tsx",
+      "src/app/components/orders/details/StageInstanceTimeline.tsx",
+      "src/app/components/orders/details/StageManageSheet.tsx",
+      "src/app/components/orders/details/StagesAndActionCard.tsx",
+      "src/app/components/orders/details/SwitchBackToInspectionCard.tsx",
+      "src/app/components/orders/details/renderPrimaryAction.tsx",
+      "src/app/components/orders/documents/AddendumOfferViews.tsx",
+      "src/app/components/orders/documents/AnnexSendCard.tsx",
+      "src/app/components/orders/documents/CarIdentFill.tsx",
+      "src/app/components/orders/documents/ContractExits.tsx",
+      "src/app/components/orders/documents/ContractStepView.tsx",
+      "src/app/components/orders/documents/DocReadyRow.tsx",
+      "src/app/components/orders/documents/DocRefusalNotes.tsx",
+      "src/app/components/orders/documents/HandoverBlock.tsx",
+      "src/app/components/orders/documents/OrderDocumentsBlock.tsx",
+      "src/app/components/orders/documents/OrderDocumentsList.tsx",
+      "src/app/components/orders/documents/OrderMediaRow.tsx",
+      "src/app/components/orders/documents/RequisitesAction.tsx",
+      "src/app/components/orders/documents/SignatureRefusedHint.tsx",
+      "src/app/components/orders/documents/SignerPositionGap.tsx",
+      "src/app/components/orders/documents/documentCameraFake.tsx",
+      "src/app/components/orders/documents/gapGate.tsx",
+      "src/app/components/orders/documents/useDocumentCamera.tsx",
+      "src/app/components/orders/inspection/ActGapRows.tsx",
+      "src/app/components/orders/inspection/AddCheckpointDrawer.tsx",
+      "src/app/components/orders/inspection/InspectionContractGate.tsx",
+      "src/app/components/orders/inspection/OrderInspectionChecklist.tsx",
+      "src/app/components/orders/inspection/OrderInspectionCheckpoint.tsx",
+      "src/app/components/orders/inspection/OrderInspectionComplete.tsx",
+      "src/app/components/orders/inspection/PhotoReportButton.tsx",
+      "src/app/components/orders/inspection/PhotoReportControls.tsx",
+      "src/app/components/orders/inspection/PhotoReportOwnerCard.tsx",
+      "src/app/components/orders/inspection/RequiredMediaWarning.tsx",
+      "src/app/components/orders/inspection/useFinishInspection.tsx",
+      "src/app/components/orders/servicePick.tsx",
+      "src/app/components/payouts/PiggyBank.tsx",
+      "src/app/components/settings/AccountDeletionLink.tsx",
+      "src/app/components/settings/CatalogStudioImport.tsx",
+      "src/app/components/settings/ContractChoiceGroup.tsx",
+      "src/app/components/settings/EmployeePayEditor.tsx",
+      "src/app/components/settings/OnboardingLoadFromStudio.tsx",
+      "src/app/components/settings/PermissionMatrixEditor.tsx",
+      "src/app/components/settings/ServiceFormFields.tsx",
+      "src/app/components/settings/SettingsHub.tsx",
+      "src/app/components/settings/SkillPayEditor.tsx",
+      "src/app/components/settings/StageChainEditor.tsx",
+      "src/app/components/settings/StudioDeletionBlock.tsx",
+      "src/app/components/settings/TimeOffSettings.tsx",
+      "src/app/components/settings/WarrantyInputs.tsx",
+      "src/app/components/settings/company/CompanyEditLayout.tsx",
+      "src/app/components/settings/company/CompanyFinder.tsx",
+      "src/app/components/settings/company/FormField.tsx",
+      "src/app/components/settings/company/StudioProfileFields.tsx",
+      "src/app/components/settings/company/StudioTimezoneCard.tsx",
+      "src/app/components/settings/company/WorkingHoursEditor.tsx",
+      "src/app/components/settings/employeeForm/EmployeeAppAccess.tsx",
+      "src/app/components/settings/employeeForm/EmployeeArchiveConfirm.tsx",
+      "src/app/components/settings/employeeForm/EmployeeArchivedBlock.tsx",
+      "src/app/components/settings/employeeForm/EmployeeChainBar.tsx",
+      "src/app/components/settings/employeeForm/EmployeeCredWarnDialog.tsx",
+      "src/app/components/settings/employeeWizard/WizardDialogs.tsx",
+      "src/app/components/settings/employeeWizard/WizardResultScreens.tsx",
+      "src/app/components/settings/employeeWizard/WizardSteps.tsx",
+      "src/app/components/settings/serviceCatalog/CatalogDialogs.tsx",
+      "src/app/components/settings/serviceCatalog/CatalogEmptyState.tsx",
+      "src/app/components/settings/serviceCatalog/ServiceRow.tsx",
+      "src/app/components/settings/syncSettings/ReportProblemSheet.tsx",
+      "src/app/components/settings/syncSettings/SyncRow.tsx",
+      "src/app/components/settings/useSettingsSections.tsx"
+    ],
+    "routes": [
+      "/",
+      "analytics",
+      "payouts",
+      "settings/timeoff",
+      "settings/masters",
+      "settings/masters/new",
+      "settings/masters/:id",
+      "*",
+      "*#2"
+    ]
+  },
+  "floor": {
+    "screens": 159,
+    "routes": 9
+  }
+}

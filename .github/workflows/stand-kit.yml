@@ -1,0 +1,238 @@
+# The stand kit on GitHub's machines: 10 web jobs, 20 Android emulator jobs, 5 iOS simulator jobs (LANES of
+# runner/kitShard.mjs), one verdict. 20 jobs run at once, 5 of them macOS; the rest wait in GitHub's queue.
+#
+# Started by hand or through the API for one build (workflow_dispatch), which needs write access to this repository. There
+# is no other trigger: a pull request, from a fork or not, starts nothing here, and a fork has no secrets of its own.
+# To run a red shard again: «Re-run failed jobs» of the run. The green shards keep their reports, the verdict is made anew.
+#
+# Everything a job uploads is one JSON file of spec names, verdicts, seconds and the native-only steps a walk stopped at.
+# Never a trace, a video, a HAR, a screenshot, an evidence file or a report: they hold session tokens, and what this
+# repository stores is public.
+name: Stand kit
+run-name: Stand kit, build ${{ inputs.build }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: The build under test, as its inputs are named
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stand-kit-${{ inputs.build }}
+  cancel-in-progress: false
+
+env:
+  BUILD: ${{ inputs.build }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  web:
+    name: web ${{ matrix.shard }}/10
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch the closed inputs
+        env:
+          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
+          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
+        run: node runner/cli.mjs fetch web
+      - name: Install the kit
+        run: |
+          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Walk the shard
+        run: node runner/cli.mjs shard web "${{ matrix.shard }}/10"
+      - name: Upload the shard's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-web-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-result/shard-web-${{ matrix.shard }}.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Remove the studio of this job
+        # a studio left behind is said here in red; it is no verdict on the build
+        if: always()
+        continue-on-error: true
+        run: node runner/cli.mjs clean web "${{ matrix.shard }}/10"
+
+  app:
+    name: app ${{ matrix.shard }}/20
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch the closed inputs
+        env:
+          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
+          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
+        run: node runner/cli.mjs fetch app
+      - name: The APK is the stand's (its package differs from the store app's)
+        run: |
+          aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
+          pkg="$("$aapt2" dump packagename "$RUNNER_TEMP/stand-inputs/app.apk")"
+          if [ "$pkg" != pw.izzi.crm.staging ]; then echo "::error::the APK is not a build of the stand"; exit 1; fi
+      - name: Install the kit
+        run: |
+          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
+          npm ci --ignore-scripts --no-audit --no-fund
+          # the seed of the shared order prints its contract in a headless page
+          npx playwright install --with-deps chromium
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk the shard on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          script: |
+            adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
+            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard app "${{ matrix.shard }}/20"
+      - name: Upload the shard's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-app-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-result/shard-app-${{ matrix.shard }}.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Remove the studio of this job
+        # a studio left behind is said here in red; it is no verdict on the build
+        if: always()
+        continue-on-error: true
+        run: node runner/cli.mjs clean app "${{ matrix.shard }}/20"
+
+  ios:
+    name: ios ${{ matrix.shard }}/5
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      IOS_BUNDLE_ID: pw.izzi.crm
+      APPIUM_URL: http://127.0.0.1:4723
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch the closed inputs
+        env:
+          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
+          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
+        run: node runner/cli.mjs fetch ios
+      - name: Install the kit, Appium and its iOS driver
+        run: |
+          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm i --no-save --ignore-scripts --no-audit --no-fund webdriverio@9
+          # an exact pair: driver 13 needs a server of ^4. Raise both together (npm view appium-xcuitest-driver peerDependencies)
+          npm i -g appium@4.1.0 --no-audit --no-fund
+          appium driver install xcuitest@13.11.2
+          # the seed of the shared order prints its contract in a headless page
+          npx playwright install chromium
+      - name: Boot a simulator of its own with the app
+        run: |
+          ditto -x -k "$RUNNER_TEMP/stand-inputs/app-ios.zip" "$RUNNER_TEMP/app"
+          app="$(find "$RUNNER_TEMP/app" -maxdepth 2 -name App.app -print -quit)"
+          if [ -z "$app" ]; then echo "::error::no App.app in app-ios.zip"; exit 1; fi
+          runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
+          udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          for svc in camera microphone photos; do xcrun simctl privacy "$udid" grant "$svc" "$IOS_BUNDLE_ID" || true; done
+          { echo "IOS_UDID=$udid"; echo "IOS_APP_PATH=$app"; } >> "$GITHUB_ENV"
+      - name: Walk the shard on the simulator
+        run: |
+          # Appium logs the text it types, passwords too: its log stays on this machine
+          nohup appium --address 127.0.0.1 --port 4723 > "$RUNNER_TEMP/appium.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -fs "$APPIUM_URL/status" > /dev/null && break; sleep 2; done
+          node runner/cli.mjs shard ios "${{ matrix.shard }}/5"
+      - name: Upload the shard's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-ios-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-result/shard-ios-${{ matrix.shard }}.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Remove the studio of this job
+        # a studio left behind is said here in red; it is no verdict on the build
+        if: always()
+        continue-on-error: true
+        run: node runner/cli.mjs clean ios "${{ matrix.shard }}/5"
+
+  verdict:
+    name: Verdict
+    needs: [web, app, ios]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Collect the reports of the shards
+        # no report at all fails this step; the verdict below still runs and names every missing shard
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: ${{ runner.temp }}/shards
+      - name: Green only when every shard is green
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          VERDICT_FILE: ${{ runner.temp }}/verdict.json
+        run: node runner/cli.mjs verdict "$RUNNER_TEMP/shards"
+      - name: Upload the verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verdict
+          path: ${{ runner.temp }}/verdict.json
+          overwrite: true
+          if-no-files-found: error

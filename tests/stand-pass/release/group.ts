@@ -1,0 +1,265 @@
+// release: THE RUNNER of one group (groups.ts) at one width (cloud-release-walk-groups-2512). From the repo root:
+//   node --experimental-strip-types tests/stand-pass/release/group.ts <id> --width <own|320|412> --temp <dir> [--dry]
+// 1. The seed: the accounts and studios of THIS group, made by the seed steps of the kit into <temp>/accounts. Their names
+//    hold KIT_STUDIO_PREFIX, KIT_RUN (none = the minute), the group and the width; <temp>/made.json { studios, logins } has
+//    each of them before it is made, so what a cut run leaves can be removed.
+// 2. The steps, one after another, each the command shards.ts prints (one process per spec and width), over one evidence
+//    folder <temp>/out. One line each: «GROUP <id> <width> STEP <n>/<N> <shard> <env> PASS|FAIL|NOT RUN <seconds>».
+//    A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file.
+// 3. <temp>/result.json { id, width, steps: [{ shard, env, verdict, seconds }] }: no reason, no address, no login. The output of
+//    every process stays in <temp>/logs (it can hold what a walk typed: never publish that folder).
+// PASS = the process ended with 0, at least one test ran and passed, and the evidence the step wrote holds no FAIL (many walks
+// write a FAIL and go on). Exit 0 = every step PASS, 1 = not, 2 = nothing started.
+// --dry (P58_CDP_URL + P58_DRY_URL, a throwaway desktop Chrome): placeholder accounts, no seed, no request; each step must
+// start on the stand-in page at the width. Its verdict is DRY, never PASS: a dry run proves nothing about the app.
+// Env: STAND_PASS_ENV (or .env.local of the root) with the STAGING_* keys and TEST_CLEANUP_TOKEN; app lane: ANDROID_SERIAL, a running
+// emulator with the APK installed (this file starts none); P14_SHA = the build under test.
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMain } from '../../../scripts/lib/isMain.mjs';
+import { standHosts } from '../../../scripts/lib/stagingVmDeploy.mjs';
+import { adbPath } from '../standPass.ts';
+import { APP_CLEAR, APP_NETWORK, APP_START, FRESH_LIST, GROUPS, SCRIPT_STEPS, SEEDED_STUDIOS, SEEDS, SEED_STATE, SIGN_UP_PAUSE_MS, stateOf, type Group, type SeedStep, type Step } from './groups.ts';
+import { command, dryWorld, stepEnv } from './shards.ts';
+import { parseWidths, widthArg, widthDir, widthLabel } from './widths.ts';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '../../..');
+const PW = path.join(ROOT, 'node_modules/@playwright/test/cli.js');
+const NODE_TS = ['--experimental-strip-types', '--no-warnings'];
+
+export type Verdict = 'PASS' | 'FAIL' | 'NOT RUN' | 'DRY';
+type Env = NodeJS.ProcessEnv;
+/** One process: what it is, its arguments for node and its env; `report` = where playwright writes its JSON report. */
+export type Job = { kind: 'seed' | 'spec' | 'script'; name: string; args: string[]; env: Env; report?: string };
+export type Ran = { status: number | null; out: string };
+export type Deps = { run: (job: Job) => Ran; adb: (args: string[], env: Env) => void; sleep: (ms: number) => Promise<void>; say: (line: string) => void; now: () => number };
+
+const DEPS: Deps = {
+  run: (job) => {
+    const r = spawnSync(process.execPath, job.args, { cwd: ROOT, env: job.env, encoding: 'utf8', maxBuffer: 1e8, timeout: job.kind === 'spec' ? 3_100_000 : 600_000 });
+    return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` };
+  },
+  adb: (args, env) => { execFileSync(adbPath(env), ['-s', env.ANDROID_SERIAL!, ...args], { stdio: 'pipe', timeout: 180_000 }); },
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  say: (line) => console.log(line),
+  now: () => Date.now(),
+};
+
+/** The keys the walks and the seeds need, from the env file the walks read. */
+function keysOf(file: string): Env {
+  const rows = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => /^(STAGING_[A-Z_]+|TEST_CLEANUP_TOKEN)=/.test(l));
+  return Object.fromEntries(rows.map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^["']|["']$/g, '')]));
+}
+
+/** What the machine's own env may not decide: the switches of the walks and the folders of this group. */
+const OWN = /^(P1[34]_(?!SHA$|DEVSHOT$)|P14B2$|R14_|CASE$|FRESH$|DRAFT_ID$|CRAWL_FROM$|SPEC$|KIT_(WIDTHS|OUT_BASE|WIDTH|GROUP|MADE)$|STAND_PASS_(SECRETS|OUT)$|PASS_PW_OUT$|PLAYWRIGHT_JSON_OUTPUT)/;
+const cleanEnv = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([k]) => !OWN.test(k)));
+
+/** The project of the config a step runs in: WebKit only for P14_ENGINE=webkit (race and photo name a state file, chrome walks). */
+export const projectOf = (s: Step): string[] => (/^web/.test(s.shard) ? [`--project=${s.env.P14_ENGINE === 'webkit' ? 'webkit' : 'chrome'}`] : []);
+
+/** `$name` in a value -> what the seed gave; a name it did not give is reported, never passed on. */
+export function fill(env: Record<string, string>, gave: Record<string, string>): { env: Record<string, string>; missing: string[] } {
+  const missing: string[] = [];
+  const out = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v.replace(/\$([a-z]+(?::\w+)?)/g, (_, name: string) => { if (gave[name] === undefined) missing.push(name); return gave[name] ?? ''; })]));
+  return { env: out, missing };
+}
+
+type Counts = { pass: number; fail: number; open: number };
+/** The results a walk wrote into one evidence file: checks[], flows[], a list of rows, or docStateWalk's errors of a whole part. */
+export function countResults(json: unknown): Counts {
+  const n: Counts = { pass: 0, fail: 0, open: 0 };
+  const o = json as Record<string, unknown> | null;
+  const rows = Array.isArray(json) ? json : [o?.checks, o?.flows].flatMap((x) => (Array.isArray(x) ? x : []));
+  for (const r of rows) {
+    const v = typeof r?.result === 'string' ? r.result : '';
+    if (/^FAIL/.test(v)) n.fail += 1; else if (v === 'PASS') n.pass += 1; else if (/^(COULD-NOT-CHECK|CNC)/.test(v)) n.open += 1;
+  }
+  if (o && Array.isArray(o.errors)) n.fail += o.errors.filter((e: { name?: string }) => /^[A-Z]$/.test(e?.name ?? '')).length;
+  return n;
+}
+
+const stamps = (dir: string): Map<string, string> => new Map(!fs.existsSync(dir) ? [] : fs.readdirSync(dir).filter((f) => f.endsWith('.json') && !/^fresh\.json$|-state\.json$/.test(f)).map((f) => { const s = fs.statSync(path.join(dir, f), { bigint: true }); return [f, `${s.mtimeNs}:${s.size}`]; }));
+
+/** What the playwright report says: how many tests ran and passed, and how many did not. A skipped test is neither. */
+export function readReport(file: string): { passed: number; bad: number } {
+  let json: { suites?: unknown[]; errors?: unknown[] };
+  try { json = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { passed: 0, bad: 1 }; }
+  const out = { passed: 0, bad: (json.errors ?? []).length };
+  const visit = (s: any): void => {
+    for (const x of s.suites ?? []) visit(x);
+    for (const spec of s.specs ?? []) for (const t of spec.tests ?? []) { if (t.status === 'expected') out.passed += 1; else if (t.status !== 'skipped') out.bad += 1; }
+  };
+  visit(json);
+  return out;
+}
+
+/** The verdict of a step from its process, its report and the evidence it wrote. */
+export function judge(o: { status: number | null; report: { passed: number; bad: number } | null; counts: Counts }): Verdict {
+  if (o.status !== 0 || o.counts.fail) return 'FAIL';
+  if (o.report && (o.report.bad || !o.report.passed)) return 'FAIL'; // a spec that only skipped walked nothing
+  if (!o.report && !o.counts.pass) return 'FAIL'; // a script is judged by the rows it wrote
+  if (o.counts.open && !o.counts.pass) return 'FAIL'; // not one check was made
+  return 'PASS';
+}
+
+export type GroupResult = { id: string; width: string; steps: { shard: string; env: Record<string, string>; verdict: Verdict; seconds: number }[] };
+
+/** Run one group at one width. `env` = the machine's env; `temp` = a folder of this run only. */
+export async function runGroup(g: Group, w: number, { temp, env = process.env, dry = false, deps = {} }: { temp: string; env?: Env; dry?: boolean; deps?: Partial<Deps> }): Promise<{ ok: boolean; result: GroupResult }> {
+  const d: Deps = { ...DEPS, ...deps };
+  const width = widthArg(w);
+  const at = (...p: string[]) => path.join(temp, ...p);
+  fs.mkdirSync(at('logs'), { recursive: true });
+  if (fs.existsSync(at('made.json'))) throw new Error('the temp folder holds another run (made.json): give this run a folder of its own');
+  fs.writeFileSync(at('made.json'), JSON.stringify({ studios: [], logins: [] }));
+  const log = (name: string, text: string) => fs.writeFileSync(at('logs', `${name.replace(/[^\w.-]+/g, '-')}.txt`), text);
+
+  const base = widthDir(at('out'), w);
+  const world: Env = { ...cleanEnv(env), KIT_GROUP: g.id, KIT_WIDTH: widthLabel(w), KIT_MADE: at('made.json'), STAND_PASS_OUT: at('out') };
+  const gave: Record<string, string> = {};
+  const giveAccounts = (dir: string) => { for (const n of SEEDED_STUDIOS) gave[`account:${n}`] = path.join(dir, `${n}.json`); };
+  const fresh: Record<string, string> = {};
+  /** The seed steps that failed: a whole-group one stops every step, a fresh studio only the steps that walk it. */
+  let seedDown = '';
+
+  if (dry) {
+    const { STAND_PASS_SECRETS, STAND_PASS_ENV, P14_STUDIO, FRESH } = dryWorld();
+    Object.assign(world, { STAND_PASS_SECRETS, STAND_PASS_ENV });
+    Object.assign(gave, { studio: P14_STUDIO, svc: 'dry', accounts: path.dirname(STAND_PASS_SECRETS!) });
+    giveAccounts(P14_STUDIO!);
+    for (const s of g.seed) if (s.as) gave[`fresh:${s.as}`] = FRESH!;
+  } else {
+    const file = path.resolve(env.STAND_PASS_ENV || path.join(ROOT, '.env.local'));
+    Object.assign(world, keysOf(file), { STAND_PASS_ENV: file, IZZI_SECRETS_DIR: at('accounts'), STAND_PASS_SECRETS: at('accounts', 'stand-pass', 'web') });
+    fs.mkdirSync(world.STAND_PASS_SECRETS!, { recursive: true });
+    fs.mkdirSync(at('out'), { recursive: true });
+    gave.accounts = at('accounts', 'stand-pass');
+    if (g.lane === 'web') world.PLAYWRIGHT_BASE_URL ||= standHosts(env).front; // docStateWalk.ts opens its own browser on it
+    await makeSeed();
+  }
+
+  async function makeSeed(): Promise<void> {
+    let signedUp = false;
+    for (const s of g.seed) {
+      const how = SEEDS[s.make];
+      if (how.studios && signedUp) await d.sleep(SIGN_UP_PAUSE_MS);
+      if (how.studios) signedUp = true;
+      const ok = seedOne(s);
+      const whole = !s.as || s.as === 'pair';
+      if (!ok && whole) { seedDown = s.make; return; } // what comes after it would only make more studios for nothing
+      if (!ok && s.as) delete gave[`fresh:${s.as}`];
+    }
+    if (g.lane === 'app') fs.writeFileSync(at('out', FRESH_LIST), JSON.stringify(fresh, null, 1)); // passG.ts titles reads it, as after passRun.ts seed
+  }
+  function seedOne(s: SeedStep): boolean {
+    const how = SEEDS[s.make];
+    const needsId = !how.studios && s.as;
+    if (needsId && gave[`fresh:${s.as}`] === undefined) return false;
+    const r = d.run({ kind: 'seed', name: s.make, args: [...NODE_TS, path.join(HERE, how.file), ...(needsId ? [gave[`fresh:${s.as}`]] : [])], env: { ...world } });
+    log(`seed-${s.make}-${s.as ?? 'all'}`, r.out);
+    if (r.status !== 0) return false;
+    const lines = r.out.trim().split(/\r?\n/);
+    const last = lines.at(-1) ?? '';
+    const given = how.gives === 'fresh' ? last.split(' ')[0] : how.gives === 'svc' ? last.match(/^SVC (\S+)$/)?.[1] : how.gives === 'studio' ? last.match(/^DIR (.+)$/)?.[1] : how.gives === 'pair' ? last : 'ok';
+    if (!given) return false;
+    if (how.gives === 'fresh') { gave[`fresh:${s.as}`] = given; fresh[s.as!] = given; }
+    else if (how.gives === 'pair') world.STAND_PASS_SECRETS = given;
+    else if (how.gives) gave[how.gives] = given;
+    if (how.gives === 'studio') giveAccounts(given);
+    return true;
+  }
+
+  /** State files whose last writer did not pass. */
+  const lost = new Set<string>();
+  /** Why a step cannot start: the state file it reads, or the seed step that failed; '' = it can. */
+  function blockedBy(s: Step, missing: string[]): string {
+    if (dry) return '';
+    if (seedDown) return `seed:${seedDown}`;
+    if (missing.length) return `seed:${missing[0]}`;
+    for (const f of stateOf(s).reads) {
+      if (SEED_STATE[f]) { if (!fresh[SEED_STATE[f]]) return f; }
+      else if (lost.has(f) || !fs.existsSync(path.join(base, f))) return f;
+    }
+    return '';
+  }
+
+  async function walk(s: Step, n: number, own: Record<string, string>): Promise<Verdict> {
+    const [folder, stem] = s.shard.split(':'); const script = SCRIPT_STEPS[s.shard];
+    const name = `${n}-${stem}`; const report = at('logs', `${name}.report.json`);
+    const stepWorld: Env = { ...world, ...own, KIT_WIDTHS: width, PASS_PW_OUT: at('pw', name) };
+    if (g.lane === 'app' && !dry) {
+      for (const c of APP_NETWORK) d.adb(c, stepWorld);
+      await d.sleep(4000);
+      if (!s.keep) for (const c of APP_CLEAR) d.adb(c, stepWorld);
+      d.adb(APP_START, stepWorld);
+      await d.sleep(12_000);
+    }
+    const before = stamps(base);
+    const job: Job = script
+      ? { kind: 'script', name: s.shard, args: [...NODE_TS, ...(dry ? ['--check'] : []), path.join(HERE, script.file), ...(dry ? [] : [own[script.arg]])], env: { ...stepWorld, STAND_PASS_OUT: base } }
+      : { kind: 'spec', name: s.shard, report, env: { ...stepWorld, SPEC: `${stem}.ts`, PLAYWRIGHT_JSON_OUTPUT_FILE: report }, args: [PW, 'test', '-c', `tests/stand-pass/release/${folder}/playwright.config.ts`, ...projectOf(s), '--reporter=list,json', '--trace=off', `--output=${at('pw', name)}`] };
+    if (script) fs.mkdirSync(base, { recursive: true });
+    const r = d.run(job);
+    log(name, `${script ? `node ${script.file}` : command({ folder, file: `${stem}.ts` }, w)}\n${stepEnv(s)}\n${r.out}`);
+    if (dry) {
+      if (script) return r.status === 0 ? 'DRY' : 'FAIL';
+      const css = [...r.out.matchAll(new RegExp(`KIT START ${s.shard} \\S+ dry ${widthLabel(w)} css (\\d+) `, 'g'))].map((m) => Number(m[1]));
+      return r.status === 0 && css.length > 0 && (!w || css.every((c) => c === w)) ? 'DRY' : 'FAIL';
+    }
+    const counts: Counts = { pass: 0, fail: 0, open: 0 };
+    for (const [f, stamp] of stamps(base)) {
+      if (before.get(f) === stamp) continue;
+      let c: Counts; try { c = countResults(JSON.parse(fs.readFileSync(path.join(base, f), 'utf8'))); } catch { c = { pass: 0, fail: 1, open: 0 }; }
+      counts.pass += c.pass; counts.fail += c.fail; counts.open += c.open;
+    }
+    open += counts.open;
+    return judge({ status: r.status, report: script ? null : readReport(report), counts });
+  }
+
+  let open = 0;
+  const result: GroupResult = { id: g.id, width, steps: [] };
+  for (const [i, s] of g.steps.entries()) {
+    const from = d.now();
+    const { env: own, missing } = fill(s.env, gave);
+    const why = blockedBy(s, missing);
+    let verdict: Verdict = 'NOT RUN';
+    if (!why) try { verdict = await walk(s, i + 1, own); } catch (e: any) { verdict = 'FAIL'; log(`${i + 1}-stopped`, String(e?.stack ?? e)); }
+    for (const f of stateOf(s).writes) { if (verdict === 'PASS') lost.delete(f); else lost.add(f); }
+    const seconds = Math.round((d.now() - from) / 1000);
+    result.steps.push({ shard: s.shard, env: s.env, verdict, seconds });
+    fs.writeFileSync(at('result.json'), JSON.stringify(result, null, 1));
+    d.say(`GROUP ${g.id} ${width} STEP ${i + 1}/${g.steps.length} ${s.shard} ${stepEnv(s)} ${verdict} ${seconds}${why ? ` ${why}` : ''}`);
+  }
+  const good = result.steps.filter((s) => s.verdict === (dry ? 'DRY' : 'PASS')).length;
+  const ok = good === g.steps.length && good > 0;
+  d.say(`GROUP ${g.id} ${width} ${dry ? (ok ? 'DRY GREEN' : 'DRY RED') : ok ? 'GREEN' : 'RED'}: ${good} of ${g.steps.length} step(s)${open ? `, ${open} check(s) could not be checked` : ''}`);
+  return { ok, result };
+}
+
+const USAGE = 'group: node --experimental-strip-types tests/stand-pass/release/group.ts <id> --width <own|320|412> --temp <dir> [--dry] (the ids: shards.ts --groups)';
+
+export async function main(argv: string[], { env = process.env, deps = {} }: { env?: Env; deps?: Partial<Deps> } = {}): Promise<number> {
+  const say = deps.say ?? DEPS.say;
+  const refuse = (why: string) => { say(`group: ${why}`); return 2; };
+  const dry = argv.includes('--dry');
+  const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
+  const g = GROUPS.find((x) => x.id === argv[0]);
+  const width = value('--width'); const temp = value('--temp');
+  if (!g) return refuse(`no group «${argv[0] ?? ''}»\n${USAGE}`);
+  if (!width || !temp || temp.startsWith('--')) return refuse(`--width and --temp are needed\n${USAGE}`);
+  let widths: number[];
+  try { widths = parseWidths(width); } catch (e: any) { return refuse(e.message); }
+  if (widths.length !== 1) return refuse('one run holds one width (own, 320 or 412): each has its own accounts and evidence');
+  if (dry && !(env.P58_CDP_URL && env.P58_DRY_URL)) return refuse('--dry needs P58_CDP_URL (a throwaway Chrome with --remote-debugging-port) and P58_DRY_URL');
+  if (!dry && (env.P58_CDP_URL || env.P58_DRY_URL)) return refuse('P58_CDP_URL and P58_DRY_URL are for --dry: with them every walk is skipped');
+  if (!dry && !fs.existsSync(env.STAND_PASS_ENV || path.join(ROOT, '.env.local'))) return refuse('no env file: STAND_PASS_ENV (or .env.local of the root) holds the STAGING_* keys');
+  if (!dry && g.lane === 'app' && !env.ANDROID_SERIAL) return refuse('the app lane needs ANDROID_SERIAL: a running emulator with the APK installed');
+  try { return (await runGroup(g, widths[0], { temp: path.resolve(temp), env, dry, deps })).ok ? 0 : 1; } catch (e: any) { return refuse(String(e?.message ?? e)); }
+}
+
+// not process.exit(): it cuts the last lines a slow reader has not taken yet
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

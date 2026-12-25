@@ -1,0 +1,16 @@
+import { defineConfig, devices } from '@playwright/test';
+import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { requireConfigStand } from '../../standEnvGuard.ts';
+
+// pass-1-4 build 5, the rest of the full set: chrome = bundled Chromium 375x812 with a fake camera; webkit = Playwright
+// WebKit, iPhone 15 profile. SPEC picks the file (passWrite.ts by default). See RUN.md.
+requireConfigStand('file');
+export default defineConfig({
+  testDir: '.', testMatch: process.env.SPEC || 'passWrite.ts', fullyParallel: false, workers: 1,
+  timeout: 2_400_000, expect: { timeout: 20_000 }, reporter: [['list']],
+  use: { baseURL: process.env.PLAYWRIGHT_BASE_URL ?? standHosts(process.env).front, locale: 'ru-RU', timezoneId: 'Europe/Moscow', actionTimeout: 30_000, navigationTimeout: 60_000 },
+  projects: [
+    { name: 'chrome', use: { ...devices['Desktop Chrome'], viewport: { width: 375, height: 812 }, permissions: ['camera'], launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } } },
+    { name: 'webkit', use: { ...devices['iPhone 15'] } },
+  ],
+});
