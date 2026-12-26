@@ -57,7 +57,8 @@ test('set-ins-tpl-edit web', async ({ app: p }) => {
       await p.getByPlaceholder(POINT).nth(0).fill('T11 Капот');
       await p.getByPlaceholder(POINT).nth(1).fill('T11 Капот');
       await w.ok('a repeated name: «У чек-пойнтов совпадают имена.» and the save idle', await labelShown(p, 'У чек-пойнтов совпадают имена.') && await save.isDisabled());
-      await p.getByPlaceholder(POINT).nth(1).fill('T11 Крыша');
+      // On Android the driver's second fill of a field may lay its text before the old one («T11 Крыша Капот», run 52004683838): it is filled again.
+      for (let k = 0; k < 3 && (await p.getByPlaceholder(POINT).nth(1).inputValue()) !== 'T11 Крыша'; k += 1) { await p.getByPlaceholder(POINT).nth(1).fill('T11 Крыша'); await p.waitForTimeout(400); }
       await p.getByRole('button', { name: 'Чек-пойнт' }).click(); await p.waitForTimeout(400);
       await p.getByPlaceholder(POINT).nth(2).fill('T11 Лишний');
       for (const sw of await p.getByRole('switch', { name: 'Фото' }).all()) if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click();

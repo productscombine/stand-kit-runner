@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import '../../kitFetch.ts';
 import { accountsDir } from '../../../standPass.ts';
 import { makeApi, assertStagingWorker, assertStagingAuth } from '../../../../../scripts/stand-fill/api.mjs';
 import { fillSettings } from '../../../../../scripts/stand-fill/settings.mjs';
