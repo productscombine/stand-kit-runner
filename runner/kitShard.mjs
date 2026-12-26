@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { redact } from './redact.mjs';
 
 export const KIT_DIR = 'tests/stand-pass';
 /** The testMatch of tests/stand-pass/playwright.config.ts: what a spec of the kit is. */
@@ -26,7 +27,7 @@ export const LANES = Object.freeze({ web: 10, app: 20, ios: 5 });
  * width of widths.ts, not a spec. No job holds more than UNITS_MAX of them, as a job ends at 6 hours, and all the jobs of a run stay
  * under the 100 that one answer of the GitHub API lists (scripts/kitShard.mjs --status).
  */
-export const RELEASE_LANES = Object.freeze({ 'release-web': 34, 'release-app': 14 });
+export const RELEASE_LANES = Object.freeze({ 'release-web': 40, 'release-app': 20 });
 export const UNITS_MAX = 4;
 /** Every lane of a run with its number of jobs. */
 export const RUN_LANES = Object.freeze({ ...LANES, ...RELEASE_LANES });
@@ -113,6 +114,56 @@ export function laneSpecs(root, lane = 'all') {
   return specs.filter((s) => Object.hasOwn(map[lane], s));
 }
 
+/** The most jobs a run of named specs may start (the input «only»): the machines GitHub gives this repository at once. */
+export const ONLY_MAX = 20;
+/** The first job of such a run, which reads the list; a run of whole lanes skips it. */
+export const PLAN_JOB = 'The named specs';
+
+/** Why a spec of the kit does not run on a lane, by the maps the lanes are made from; null = it runs. */
+function whyNotOn(root, map, lane, spec) {
+  if (Object.hasOwn(map[lane], spec)) return null;
+  if (lane === 'ios') {
+    const v = iosTargets(fs.readFileSync(path.join(root, KIT_DIR, 'ios/targets.ts'), 'utf8'))[spec];
+    return v ? String(v).split(':').slice(0, 2).join(':') : 'ios/targets.ts does not name it';
+  }
+  return Object.values(map).some((m) => Object.hasOwn(m, spec)) ? 'its case in screen-cases.json is not of this platform' : 'no case of screen-cases.json names it';
+}
+
+/**
+ * The jobs of a run of named specs: { lanes, specs, n }: every lane walks every spec, spec k in its job k of n. `only` = stems with a
+ * comma and no space, «ntwalk-set-bay-list» or its walk id «set-bay-list»; `lanes` = some of LANES by name. A stem that is no spec of
+ * this copy, or that a named lane cannot walk, stops the run and is named, and so are all the others at once: never a quiet skip.
+ */
+export function namedJobs(root, only, lanes) {
+  const no = (why) => { throw new Error(`kit shard: only: ${why}; nothing was started`); };
+  const asked = lanes === undefined || lanes === 'all' ? [] : lanesOf(lanes);
+  if (!asked.length || asked.some(isRelease)) no(`named specs go with lanes of ${Object.keys(LANES).join(',')}, named one by one; got «${lanes ?? 'all'}»`);
+  const stems = String(only ?? '').split(',');
+  const odd = stems.filter((s) => !/^[A-Za-z0-9][\w-]*$/.test(s));
+  if (odd.length) no(`«${odd.join('», «')}» is no spec stem (letters, digits, dash; a comma and no space between two)`);
+  const kit = kitSpecs(root);
+  const files = stems.map((s) => [`${s}.spec.ts`, `ntwalk-${s}.spec.ts`].find((f) => kit.includes(f)) ?? null);
+  const map = platformMap(root);
+  const faults = stems.flatMap((s, k) => {
+    if (files[k]) return asked.map((lane) => [lane, whyNotOn(root, map, lane, files[k])]).filter(([, why]) => why).map(([lane, why]) => `${s} cannot run on ${lane} (${why})`);
+    return [fs.existsSync(path.join(root, KIT_DIR, `${s}.spec.ts`)) ? `${s} is a file the kit does not walk: name it ntwalk-${s}.spec.ts` : `${s} is no spec of this copy of the kit`];
+  });
+  if (faults.length) no(faults.join('; '));
+  if (new Set(files).size !== files.length) no('a spec is named twice');
+  const jobs = files.length * asked.length;
+  if (jobs > ONLY_MAX) no(`${files.length} spec(s) on ${asked.length} lane(s) are ${jobs} jobs, a run takes ${ONLY_MAX}`);
+  return { lanes: asked, specs: files, n: files.length };
+}
+
+/** `cli.mjs plan`, the first job of a run of named specs: the matrix of its lanes as outputs of the step, one list for each lane alike. */
+export function planMain(_argv, { root = process.cwd(), env = process.env, out = console.log } = {}) {
+  const { lanes, specs, n } = namedJobs(root, env.ONLY, env.LANES);
+  if (!env.GITHUB_OUTPUT) throw new Error('kit shard: GITHUB_OUTPUT is not set');
+  fs.appendFileSync(env.GITHUB_OUTPUT, `n=${n}\nshards=${JSON.stringify(specs.map((_, k) => k + 1))}\n`);
+  for (const lane of lanes) specs.forEach((s, k) => out(`${lane} ${k + 1}/${n}: ${s}`));
+  return 0;
+}
+
 /** { spec: seconds } of a weights file, or null when there is none. */
 export function readWeights(file) {
   if (!file || !fs.existsSync(file)) return null;
@@ -126,15 +177,21 @@ export function splitShards(specs, n, weights = null) {
   const sorted = [...specs].sort(byPath);
   if (new Set(sorted).size !== sorted.length) throw new Error('kit shard: a spec is listed twice');
   if (!Number.isInteger(n) || n < 1 || n > sorted.length) throw new Error(`kit shard: ${n} shard(s) for ${sorted.length} spec(s): need 1..${sorted.length}`);
-  let deal = sorted;
+  const shards = Array.from({ length: n }, () => []);
   if (weights) {
     const known = sorted.map((s) => weights[s]).filter(Number.isFinite).sort((a, b) => a - b);
     const median = known[Math.floor(known.length / 2)] ?? 0;
     const w = (s) => (Number.isFinite(weights[s]) ? weights[s] : median);
-    deal = [...sorted].sort((a, b) => w(b) - w(a) || byPath(a, b));
-  }
-  const shards = Array.from({ length: n }, () => []);
-  deal.forEach((s, k) => shards[k % n].push(s));
+    // the heaviest first, each to the job with the least minutes so far that still has room: a job holds no more than UNITS_MAX,
+    // or one more than an even split when the list itself is longer
+    const room = Math.max(UNITS_MAX, Math.ceil(sorted.length / n) + 1);
+    const load = Array(n).fill(0);
+    for (const s of [...sorted].sort((a, b) => w(b) - w(a) || byPath(a, b))) {
+      let to = -1;
+      for (let k = 0; k < n; k += 1) if (shards[k].length < room && (to < 0 || load[k] < load[to] || (load[k] === load[to] && shards[k].length < shards[to].length))) to = k;
+      shards[to].push(s); load[to] += w(s);
+    }
+  } else sorted.forEach((s, k) => shards[k % n].push(s));
   return shards.map((s) => s.sort(byPath));
 }
 
@@ -152,6 +209,62 @@ export function readStops(lane, spec, notExercised, kinds = []) {
   }
   const named = (s) => kinds.includes(s?.kind);
   return { passed: !notExercised.length, listed: notExercised.filter(named).map((s) => stopLine(lane, spec, s)), why: notExercised.filter((s) => !named(s)).map((s) => stopLine(lane, spec, s, false)) };
+}
+
+const COULD_NOT = 'could not check';
+
+/** Pure: one spec of a named run on one lane: { word, seconds, notes, red }. `own` = the reports of its job, `kinds` = the stops its case may have. */
+function namedRow({ own, lane, spec, n, build, sha, kinds }) {
+  const not = (why) => ({ word: 'NOT RUN', seconds: 0, notes: [why], red: true });
+  if (own.length !== 1) return not(own.length ? `${own.length} reports` : 'no report of its job');
+  const [r] = own;
+  if (r.n !== n || r.build !== build || r.sha !== sha) return not('the report is of another run, build or copy of the kit');
+  if (!Array.isArray(r.specs) || r.specs.length !== 1 || r.specs[0]?.spec !== spec) return not('the report of its job is not of this spec');
+  const { verdict, seconds, notExercised } = r.specs[0];
+  const row = (word, notes, red) => ({ word, seconds: Number.isFinite(seconds) ? seconds : 0, notes, red });
+  if (verdict !== 'PASS') return row(verdict === 'FAIL' ? 'FAIL' : 'NOT RUN', [], true);
+  const said = readStops(lane, spec, notExercised, kinds);
+  if (said.why.length) return row(COULD_NOT, said.why, true);
+  if (r.verdict !== 'GREEN') return row(COULD_NOT, [`the spec passed and its job says ${r.verdict}`], true);
+  return said.passed ? row('PASS', [], false) : row(COULD_NOT, said.listed, false);
+}
+
+/**
+ * Pure: the verdict of a run of named specs. Its word is PART when no named spec is red, else RED, and never GREEN: it walked only what it was
+ * asked for. A line for each spec on each lane; a job that left no report is a red line with its spec, whatever GitHub says of the job.
+ */
+export function judgeNamed({ results, jobs, build, sha, plan, map }) {
+  const { lanes, specs, n } = plan;
+  const of = (lane, i) => results.filter((r) => r?.lane === lane && r.i === i);
+  const rows = lanes.flatMap((lane) => specs.map((spec, k) => ({ lane, spec, ...namedRow({ own: of(lane, k + 1), lane, spec, n, build, sha, kinds: map[lane][spec] }) })));
+  const why = Object.keys(RUN_LANES).map((lane) => [lane, jobs?.[lane]?.result ?? 'unknown', lanes.includes(lane) ? 'success' : 'skipped'])
+    .filter(([, ended, want]) => ended !== want).map(([lane, ended, want]) => `${lane}: its jobs ended «${ended}»${want === 'success' ? '' : ', and this run was not started for them'}`);
+  const foreign = results.filter((r) => !lanes.includes(r?.lane) || !(Number.isInteger(r.i) && r.i >= 1 && r.i <= n));
+  if (foreign.length) why.push(`${foreign.length} report(s) of no job of this run`);
+  const count = (word) => rows.filter((r) => r.word === word).length;
+  const rest = ['FAIL', 'NOT RUN', COULD_NOT].filter(count).map((w) => `, ${w} ${count(w)}`).join('');
+  return {
+    verdict: why.length || rows.some((r) => r.red) ? 'RED' : 'PART', rows, why,
+    sums: `PASS ${count('PASS')} of ${rows.length}${rest}`,
+    lines: rows.map((r) => `${r.lane} ${r.spec.replace(/\.spec\.ts$/, '')}: ${r.word} ${r.seconds} s${r.notes.length ? `: ${r.notes.join('; ')}` : ''}`),
+  };
+}
+
+/** `cli.mjs verdict <folder>` of a run of named specs: the same first words, exit codes and verdict.json as the verdict of the lanes (verdict.mjs). */
+export function namedVerdictMain([dir], { root = process.cwd(), env = process.env, out = console.log } = {}) {
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.json')) : [];
+  const json = (text) => { try { return JSON.parse(text); } catch { return null; } };
+  let said;
+  try {
+    const plan = namedJobs(root, env.ONLY, env.LANES);
+    said = judgeNamed({ results: files.map((f) => json(fs.readFileSync(path.join(dir, f), 'utf8'))), jobs: json(env.JOBS), build: env.BUILD, sha: env.GITHUB_SHA, plan, map: platformMap(root) });
+  } catch (e) { said = { verdict: 'RED', lines: [], why: [e.message], sums: 'nothing was walked' }; }
+  const [rows, why] = [said.lines, said.why].map((list) => list.map((l) => redact(l)));
+  const lines = [`STAND KIT ${said.verdict} build ${env.BUILD} kit ${env.GITHUB_SHA}: named specs only, ${said.sums}: no verdict on the build`, ...rows, ...why.map((w) => `- ${w}`)];
+  for (const l of lines) out(l);
+  if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+  if (env.VERDICT_FILE) fs.writeFileSync(env.VERDICT_FILE, `${JSON.stringify({ verdict: said.verdict, lanes: env.LANES, only: env.ONLY, build: env.BUILD, sha: env.GITHUB_SHA, run: env.GITHUB_RUN_ID ?? null, rows, why }, null, 1)}\n`);
+  return said.verdict === 'PART' ? 0 : 1;
 }
 
 /** `i/N` as numbers; anything else throws. */

@@ -506,6 +506,10 @@ export const SEEN = `var box = function (r) { return r.width > 0 && r.height > 0
  * ever opened. Such a button gets the whole tap from the page; the driver's click on top of it would be refused, because an open menu
  * lets nothing under it be pressed. The second argument false: another
  * element gets a click, when it is what stands on top at its middle, else says what does. False = no such button.
+ * The app remembers the last press of a finger and lets no layer take the second tap of a double tap (justOpened.ts). A click with no
+ * press before it was judged by an OLD press, that of the last menu: it «began before the layer opened», so every button of the dialog
+ * stayed dead (26.12: the sign-out warning, the removal of an order and of a template). So each click of the driver has its press; only
+ * the app's memory of it hears it (the capture of the document): a drawer would ask to hold a finger that is not there.
  */
 const TAP_IN_PAGE = `var e = arguments[0], menu = e.closest('[aria-haspopup="menu"]'), b = menu || e;
   var r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -514,7 +518,13 @@ const TAP_IN_PAGE = `var e = arguments[0], menu = e.closest('[aria-haspopup="men
     var P = window.PointerEvent || MouseEvent, finger = Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, at);
     b.dispatchEvent(new P('pointerdown', finger)); b.dispatchEvent(new P('pointerup', finger));
   } else {
-    if (arguments[1]) return false;
+    if (arguments[1]) {
+      var heard = function (ev) { ev.stopImmediatePropagation(); };
+      document.addEventListener('pointerdown', heard, true);
+      b.dispatchEvent(new (window.PointerEvent || MouseEvent)('pointerdown', Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, at)));
+      document.removeEventListener('pointerdown', heard, true);
+      return false;
+    }
     var top = document.elementFromPoint(x, y), field = document.activeElement;
     // the open keyboard has moved the page past its edge and no scroll brings the button back: it is closed as a person does, and the click comes again
     if (!top && field && field !== document.body) field.blur();

@@ -12,8 +12,9 @@
 // desktop Chrome) proves the spec loads and the stand-in page answers at each width, prints «KIT START <shard> <screens>
 // dry <width> css <innerWidth> <url>» and skips the walk: the specs read the stand from node too, so a dry walk would reach
 // it. The emulator proof runs on the laptop.
-import { test as base, chromium, webkit, type Browser, type Page } from '@playwright/test';
+import { test as base, chromium, webkit, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { outDir } from '../standPass.ts';
@@ -45,6 +46,14 @@ export function walkAt(w: number, overCdp: boolean): void { current = w; android
 /** The options of a context with the loop width as its viewport; the own width and an android walk keep theirs. */
 const atWidth = <T extends object>(o: T): T => (current && !android ? { ...o, viewport: { width: current, height: KIT_HEIGHT[current] ?? 900 } } : o);
 const sessions: unknown[] = []; // a CDP override lasts while its session lives: kept for the test
+/**
+ * A walk that sets the size of the DEVICE itself (`wm size`): the width emulated over CDP lies over the device's own and either holds
+ * against it or falls off at the first screenshot. It is taken off, and no later page of this walk gets one.
+ */
+export async function deviceSizes(): Promise<void> {
+  current = 0;
+  for (const s of sessions.splice(0) as { send(m: string): Promise<unknown> }[]) await s.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+}
 /** Set a loop width on one page and give back its window.innerWidth. */
 export async function sizePage(page: Page, w: number, overCdp: boolean): Promise<number> {
   if (w) {
@@ -57,12 +66,37 @@ export async function sizePage(page: Page, w: number, overCdp: boolean): Promise
   return page.evaluate(() => window.innerWidth);
 }
 
+/**
+ * A WebKit context with no profile on disk refuses a file in the app's own store («Error preparing Blob/File data to be stored
+ * in object store»), so no walk could make a paper in it. Each new context of WebKit is therefore opened on a profile of its
+ * own in a temp folder, as Safari on a phone keeps one; the browser that opened it closes it.
+ */
+export async function keptWebkit(open: (dir: string, o: object) => Promise<BrowserContext>, o: object): Promise<BrowserContext> {
+  if ('storageState' in o && (o as { storageState?: unknown }).storageState) throw new Error('release kit: a WebKit walk opens on a profile of its own and takes no storageState: sign in by the screen');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-webkit-'));
+  const ctx = await open(dir, o);
+  const blank = ctx.pages()[0];
+  const more = ctx.newPage.bind(ctx);
+  let given = !blank;
+  ctx.newPage = async () => { if (given) return more(); given = true; return blank; };
+  ctx.on('close', () => { fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }, () => {}); });
+  return ctx;
+}
+
 const sized = new WeakSet<object>();
 function sizeBrowser(b: Browser): Browser {
   if (sized.has(b)) return b;
   sized.add(b);
   const open = b.newContext.bind(b);
-  b.newContext = (async (o: Parameters<Browser['newContext']>[0] = {}) => open(atWidth(o))) as Browser['newContext'];
+  const kept = new Set<BrowserContext>();
+  b.newContext = (async (o: Parameters<Browser['newContext']>[0] = {}) => {
+    if (b.browserType().name() !== 'webkit') return open(atWidth(o));
+    const ctx = await keptWebkit((dir, opts) => webkit.launchPersistentContext(dir, opts), o); // it is sized there
+    kept.add(ctx); ctx.on('close', () => kept.delete(ctx));
+    return ctx;
+  }) as Browser['newContext'];
+  const close = b.close.bind(b);
+  b.close = (async (...a: Parameters<Browser['close']>) => { for (const c of [...kept]) await c.close().catch(() => {}); await close(...a); }) as Browser['close'];
   return b;
 }
 for (const type of [chromium, webkit]) {
@@ -83,7 +117,11 @@ chromium.connectOverCDP = (async (...a: Parameters<typeof chromium.connectOverCD
 }) as typeof chromium.connectOverCDP;
 
 const kit = base.extend<{ shard: void }>({
-  browser: [async ({ browser }, use) => { await use(sizeBrowser(browser)); }, { scope: 'worker' }],
+  browser: [async ({ browser }, use) => {
+    const b = sizeBrowser(browser);
+    await use(b);
+    if (b.browserType().name() === 'webkit') await b.close().catch(() => {}); // the kept profiles are processes of their own
+  }, { scope: 'worker' }],
   shard: [async ({}, use, info) => {
     const screens = info.tags.map((t) => t.replace(/^@/, ''));
     const bad = screens.filter((s) => !mapUnits().has(s));
