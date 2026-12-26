@@ -1,6 +1,11 @@
 // Is a run of the kit over, running, or waiting for a machine (tests-parallel-android-lane-2312)? Pure. A job that waits is neither
 // red nor green: GitHub gives a public repository 20 machines at once, and in busy hours fewer. No job of the workflow sits and
 // asks this, as it would take a place itself: `node scripts/kitShard.mjs --status <run id>` of the private repository does.
+// A full run has four times more jobs than places, and a release job walks for hours: most of its jobs wait longer than the ceiling.
+import { RUN_LANES } from './kitShard.mjs';
+
+/** How many jobs walk in a run of these lanes (the verdict is not one of them). */
+export const walkJobs = (lanes = Object.keys(RUN_LANES)) => lanes.reduce((n, l) => n + RUN_LANES[l], 0);
 
 /** A job in the queue for longer than this many minutes is said to be waiting. The lead sets it again from the first full run. */
 export const WAIT_CEILING_MIN = 60;

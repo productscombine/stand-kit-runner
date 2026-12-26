@@ -2,6 +2,7 @@
 // signOutNative (Part 58/12), over the iOS shim (page.ts). READ-ONLY by hand: the two forms are the only state changes.
 // The iOS fixture (appium.ts) signs a held session out before each walk, so the walk's own sign-in starts on the login form.
 import type { IosPage } from './page';
+import { leaveAccount } from '../leaveAccount';
 
 const bodyText = async (p: IosPage): Promise<string> => (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
 
@@ -26,13 +27,11 @@ export async function signOutIos(p: IosPage): Promise<{ ok: boolean; dialog: boo
   await p.waitForTimeout(2500); await dismissNotices(p); await skipIntro(p);
   const btn = p.getByRole('button', { name: /Выйти из аккаунта/ }).first();
   if (!(await btn.isVisible().catch(() => false))) await btn.scrollIntoViewIfNeeded().catch(() => {});
+  // a walk that ended signed out on another screen (the recovery form): /settings leads to the login form, nothing is left to sign out
+  if (!(await btn.isVisible().catch(() => false)) && (await onLogin(p, 1000))) return { ok: true, dialog: false, note: 'signed out already' };
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: `no «Выйти из аккаунта» on /settings: ${(await bodyText(p)).slice(0, 200)}` };
-  await btn.click(); await p.waitForTimeout(1200);
-  let dialog = false;
-  const yes = p.getByRole('button', { name: /Выйти всё равно/ }).first();
-  if (await yes.isVisible().catch(() => false)) { dialog = true; await yes.click(); }
-  else { const alt = p.getByRole('button', { name: /^Выйти$/ }).first(); if (await alt.isVisible().catch(() => false)) { dialog = true; await alt.click(); } }
-  const out = await onLogin(p, 60_000);
+  await btn.click();
+  const { ok: out, dialog } = await leaveAccount(p);
   return { ok: out, dialog, note: out ? 'login screen' : `the login field never appeared: ${(await bodyText(p)).slice(0, 200)}` };
 }
 

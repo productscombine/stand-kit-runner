@@ -1,8 +1,8 @@
 // The one command of the runner (tests-parallel-ci-2112). It is only ever started, never imported, so it asks no «am I the
 // main module»: that question answered wrong ends a job with exit 0 and nothing done.
 //   node runner/cli.mjs fetch <web|app|ios>            the closed inputs (fetchInputs.mjs)
-//   node runner/cli.mjs shard <web|app|ios> i/N [--dry]  one shard (runShard.mjs)
-//   node runner/cli.mjs clean <web|app|ios> i/N        the studio of this job goes (cleanStudio.mjs)
+//   node runner/cli.mjs shard <web|app|ios|release-web|release-app> i/N [--dry]  one job (runShard.mjs)
+//   node runner/cli.mjs clean <the same lane> i/N      the studios of this job go (cleanStudio.mjs)
 //   node runner/cli.mjs verdict <folder>               the one verdict (verdict.mjs)
 //   node runner/cli.mjs guard <folder>                 the guard of the public copy (copyGuard.mjs)
 import { main as clean } from './cleanStudio.mjs';

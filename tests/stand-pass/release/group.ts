@@ -5,11 +5,13 @@
 //    each of them before it is made, so what a cut run leaves can be removed.
 // 2. The steps, one after another, each the command shards.ts prints (one process per spec and width), over one evidence
 //    folder <temp>/out. One line each: «GROUP <id> <width> STEP <n>/<N> <shard> <env> PASS|FAIL|NOT RUN <seconds>».
-//    A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file.
-// 3. <temp>/result.json { id, width, steps: [{ shard, env, verdict, seconds }] }: no reason, no address, no login. The output of
+//    A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file. The line of a step
+//    FAILED for an evidence file with no result the reader knows (countResults) names that file.
+// 3. <temp>/result.json { id, width, steps: [{ shard, env, verdict, seconds, open }] }, open = the checks the walk could not make
+//    (COULD-NOT-CHECK, not red by itself): no reason, no address, no login. The output of
 //    every process stays in <temp>/logs (it can hold what a walk typed: never publish that folder).
-// PASS = the process ended with 0, at least one test ran and passed, and the evidence the step wrote holds no FAIL (many walks
-// write a FAIL and go on). Exit 0 = every step PASS, 1 = not, 2 = nothing started.
+// PASS = the process ended with 0, at least one test ran and passed, and the evidence the step wrote holds no FAIL, no error and no
+// page error (many walks write a FAIL and go on). Exit 0 = every step PASS, 1 = not, 2 = nothing started.
 // --dry (P58_CDP_URL + P58_DRY_URL, a throwaway desktop Chrome): placeholder accounts, no seed, no request; each step must
 // start on the stand-in page at the width. Its verdict is DRY, never PASS: a dry run proves nothing about the app.
 // Env: STAND_PASS_ENV (or .env.local of the root) with the STAGING_* keys and TEST_CLEANUP_TOKEN; app lane: ANDROID_SERIAL, a running
@@ -32,14 +34,14 @@ const NODE_TS = ['--experimental-strip-types', '--no-warnings'];
 
 export type Verdict = 'PASS' | 'FAIL' | 'NOT RUN' | 'DRY';
 type Env = NodeJS.ProcessEnv;
-/** One process: what it is, its arguments for node and its env; `report` = where playwright writes its JSON report. */
-export type Job = { kind: 'seed' | 'spec' | 'script'; name: string; args: string[]; env: Env; report?: string };
+/** One process: what it is, its arguments for node and its env; `report` = where playwright writes its JSON report, `limit` = ms. */
+export type Job = { kind: 'seed' | 'spec' | 'script'; name: string; args: string[]; env: Env; report?: string; limit?: number };
 export type Ran = { status: number | null; out: string };
 export type Deps = { run: (job: Job) => Ran; adb: (args: string[], env: Env) => void; sleep: (ms: number) => Promise<void>; say: (line: string) => void; now: () => number };
 
 const DEPS: Deps = {
   run: (job) => {
-    const r = spawnSync(process.execPath, job.args, { cwd: ROOT, env: job.env, encoding: 'utf8', maxBuffer: 1e8, timeout: job.kind === 'spec' ? 3_100_000 : 600_000 });
+    const r = spawnSync(process.execPath, job.args, { cwd: ROOT, env: job.env, encoding: 'utf8', maxBuffer: 1e8, timeout: job.limit ?? 600_000 });
     return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` };
   },
   adb: (args, env) => { execFileSync(adbPath(env), ['-s', env.ANDROID_SERIAL!, ...args], { stdio: 'pipe', timeout: 180_000 }); },
@@ -68,18 +70,48 @@ export function fill(env: Record<string, string>, gave: Record<string, string>):
   return { env: out, missing };
 }
 
-type Counts = { pass: number; fail: number; open: number };
-/** The results a walk wrote into one evidence file: checks[], flows[], a list of rows, or docStateWalk's errors of a whole part. */
+type Counts = { pass: number; fail: number; open: number; unknown?: true };
+/** The lists of an evidence file whose rows are results: a row with a `result` is a check, a row of the others is one look at one screen. */
+export const RESULT_LISTS = ['checks', 'flows', 'screens', 'looks', 'steps'];
+/**
+ * The results a walk wrote into one evidence file: the lists above, or a file that is one list of checks. FAIL = any text that
+ * starts with FAIL at any depth, a row with an `error` (or a look with an `err`), a page error, a part docStateWalk names in `errors`.
+ * A file with no result the reader knows is a FAIL too (`unknown`): a walk that wrote another shape is never a pass.
+ */
 export function countResults(json: unknown): Counts {
   const n: Counts = { pass: 0, fail: 0, open: 0 };
-  const o = json as Record<string, unknown> | null;
-  const rows = Array.isArray(json) ? json : [o?.checks, o?.flows].flatMap((x) => (Array.isArray(x) ? x : []));
-  for (const r of rows) {
-    const v = typeof r?.result === 'string' ? r.result : '';
-    if (/^FAIL/.test(v)) n.fail += 1; else if (v === 'PASS') n.pass += 1; else if (/^(COULD-NOT-CHECK|CNC)/.test(v)) n.open += 1;
-  }
-  if (o && Array.isArray(o.errors)) n.fail += o.errors.filter((e: { name?: string }) => /^[A-Z]$/.test(e?.name ?? '')).length;
-  return n;
+  const rowsOf = (x: unknown): any[] => (Array.isArray(x) ? x.filter((r) => r && typeof r === 'object') : []);
+  const visit = (v: unknown, key = ''): void => {
+    if (typeof v === 'string') { if (v.startsWith('FAIL')) n.fail += 1; return; }
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) {
+      if (key === 'pageErrors') n.fail += v.length;
+      for (const r of rowsOf(v)) if (r.error || (key === 'errors' && /^[A-Z]$/.test(r.name ?? ''))) n.fail += 1;
+    }
+    for (const [k, x] of Object.entries(v)) visit(x, Array.isArray(v) ? '' : k);
+  };
+  visit(json);
+  const count = (r: any, look: boolean): void => {
+    if (look && r.err) n.fail += 1;
+    if (r.result === 'PASS' || (look && !r.result && !r.error && !r.err)) n.pass += 1; else if (/^(COULD-NOT-CHECK|CNC)/.test(r.result)) n.open += 1;
+  };
+  if (Array.isArray(json)) for (const r of rowsOf(json)) count(r, false);
+  else for (const list of RESULT_LISTS) for (const r of rowsOf((json as Record<string, unknown> | null)?.[list])) count(r, !/^(checks|flows)$/.test(list));
+  return n.pass + n.fail + n.open ? n : { ...n, fail: 1, unknown: true };
+}
+
+/** What the runner gives a spec over the time playwright gives it: the start, the browser, the report. */
+const SPEC_MARGIN_MS = 300_000;
+const ms = (s: string) => Number(s.replaceAll('_', ''));
+/** How long a spec may run: each of its tests takes its own test.setTimeout, or the timeout of its folder's config. */
+export function specLimit(shard: string): number {
+  const [folder, stem] = shard.split(':');
+  const config = /\btimeout: ([\d_]+)/.exec(fs.readFileSync(path.join(HERE, folder, 'playwright.config.ts'), 'utf8'));
+  if (!config) throw new Error(`${folder}/playwright.config.ts names no timeout`);
+  const text = fs.readFileSync(path.join(HERE, folder, `${stem}.ts`), 'utf8');
+  const own = [...text.matchAll(/test\.setTimeout\(([\d_]+)\)/g)].map((m) => ms(m[1]));
+  const rest = Math.max(0, [...text.matchAll(/^test\(/gm)].length - own.length);
+  return Math.max(ms(config[1]), own.reduce((a, b) => a + b, 0) + rest * ms(config[1])) + SPEC_MARGIN_MS;
 }
 
 const stamps = (dir: string): Map<string, string> => new Map(!fs.existsSync(dir) ? [] : fs.readdirSync(dir).filter((f) => f.endsWith('.json') && !/^fresh\.json$|-state\.json$/.test(f)).map((f) => { const s = fs.statSync(path.join(dir, f), { bigint: true }); return [f, `${s.mtimeNs}:${s.size}`]; }));
@@ -106,7 +138,7 @@ export function judge(o: { status: number | null; report: { passed: number; bad:
   return 'PASS';
 }
 
-export type GroupResult = { id: string; width: string; steps: { shard: string; env: Record<string, string>; verdict: Verdict; seconds: number }[] };
+export type GroupResult = { id: string; width: string; steps: { shard: string; env: Record<string, string>; verdict: Verdict; seconds: number; open: number }[] };
 
 /** Run one group at one width. `env` = the machine's env; `temp` = a folder of this run only. */
 export async function runGroup(g: Group, w: number, { temp, env = process.env, dry = false, deps = {} }: { temp: string; env?: Env; dry?: boolean; deps?: Partial<Deps> }): Promise<{ ok: boolean; result: GroupResult }> {
@@ -187,7 +219,7 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     return '';
   }
 
-  async function walk(s: Step, n: number, own: Record<string, string>): Promise<Verdict> {
+  async function walk(s: Step, n: number, own: Record<string, string>, seen: { open: number; unknown: string[] }): Promise<Verdict> {
     const [folder, stem] = s.shard.split(':'); const script = SCRIPT_STEPS[s.shard];
     const name = `${n}-${stem}`; const report = at('logs', `${name}.report.json`);
     const stepWorld: Env = { ...world, ...own, KIT_WIDTHS: width, PASS_PW_OUT: at('pw', name) };
@@ -201,7 +233,7 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     const before = stamps(base);
     const job: Job = script
       ? { kind: 'script', name: s.shard, args: [...NODE_TS, ...(dry ? ['--check'] : []), path.join(HERE, script.file), ...(dry ? [] : [own[script.arg]])], env: { ...stepWorld, STAND_PASS_OUT: base } }
-      : { kind: 'spec', name: s.shard, report, env: { ...stepWorld, SPEC: `${stem}.ts`, PLAYWRIGHT_JSON_OUTPUT_FILE: report }, args: [PW, 'test', '-c', `tests/stand-pass/release/${folder}/playwright.config.ts`, ...projectOf(s), '--reporter=list,json', '--trace=off', `--output=${at('pw', name)}`] };
+      : { kind: 'spec', name: s.shard, report, limit: specLimit(s.shard), env: { ...stepWorld, SPEC: `${stem}.ts`, PLAYWRIGHT_JSON_OUTPUT_FILE: report }, args: [PW, 'test', '-c', `tests/stand-pass/release/${folder}/playwright.config.ts`, ...projectOf(s), '--reporter=list,json', '--trace=off', `--output=${at('pw', name)}`] };
     if (script) fs.mkdirSync(base, { recursive: true });
     const r = d.run(job);
     log(name, `${script ? `node ${script.file}` : command({ folder, file: `${stem}.ts` }, w)}\n${stepEnv(s)}\n${r.out}`);
@@ -214,28 +246,29 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     for (const [f, stamp] of stamps(base)) {
       if (before.get(f) === stamp) continue;
       let c: Counts; try { c = countResults(JSON.parse(fs.readFileSync(path.join(base, f), 'utf8'))); } catch { c = { pass: 0, fail: 1, open: 0 }; }
+      if (c.unknown) seen.unknown.push(f);
       counts.pass += c.pass; counts.fail += c.fail; counts.open += c.open;
     }
-    open += counts.open;
+    seen.open = counts.open;
     return judge({ status: r.status, report: script ? null : readReport(report), counts });
   }
 
-  let open = 0;
   const result: GroupResult = { id: g.id, width, steps: [] };
   for (const [i, s] of g.steps.entries()) {
     const from = d.now();
     const { env: own, missing } = fill(s.env, gave);
     const why = blockedBy(s, missing);
+    const seen = { open: 0, unknown: [] as string[] };
     let verdict: Verdict = 'NOT RUN';
-    if (!why) try { verdict = await walk(s, i + 1, own); } catch (e: any) { verdict = 'FAIL'; log(`${i + 1}-stopped`, String(e?.stack ?? e)); }
+    if (!why) try { verdict = await walk(s, i + 1, own, seen); } catch (e: any) { verdict = 'FAIL'; log(`${i + 1}-stopped`, String(e?.stack ?? e)); }
     for (const f of stateOf(s).writes) { if (verdict === 'PASS') lost.delete(f); else lost.add(f); }
     const seconds = Math.round((d.now() - from) / 1000);
-    result.steps.push({ shard: s.shard, env: s.env, verdict, seconds });
+    result.steps.push({ shard: s.shard, env: s.env, verdict, seconds, open: seen.open });
     fs.writeFileSync(at('result.json'), JSON.stringify(result, null, 1));
-    d.say(`GROUP ${g.id} ${width} STEP ${i + 1}/${g.steps.length} ${s.shard} ${stepEnv(s)} ${verdict} ${seconds}${why ? ` ${why}` : ''}`);
+    d.say(`GROUP ${g.id} ${width} STEP ${i + 1}/${g.steps.length} ${s.shard} ${stepEnv(s)} ${verdict} ${seconds}${why ? ` ${why}` : ''}${seen.unknown.length ? ` no result in ${seen.unknown.join(', ')}` : ''}`);
   }
   const good = result.steps.filter((s) => s.verdict === (dry ? 'DRY' : 'PASS')).length;
-  const ok = good === g.steps.length && good > 0;
+  const ok = good === g.steps.length && good > 0; const open = result.steps.reduce((n, s) => n + s.open, 0);
   d.say(`GROUP ${g.id} ${width} ${dry ? (ok ? 'DRY GREEN' : 'DRY RED') : ok ? 'GREEN' : 'RED'}: ${good} of ${g.steps.length} step(s)${open ? `, ${open} check(s) could not be checked` : ''}`);
   return { ok, result };
 }

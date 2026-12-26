@@ -51,10 +51,13 @@ or keeps its state for a step with `keep`, as `passRun.ts` does for an item with
 `web:passDocs`). `passFlows` d and `passRace` open an installed Chrome as the second device.
 
 It prints one line per step, `GROUP <id> <width> STEP <n>/<N> <shard> <env> PASS|FAIL|NOT RUN <seconds>`, and ends with 0 only when every step is PASS. A step is
-PASS when its process ended well, a test really ran (a spec that only skipped is red) and the evidence it wrote holds no FAIL; what a walk
-could not check is counted in the last line. A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file. In `<dir>`:
+PASS when its process ended well, a test really ran (a spec that only skipped is red) and the evidence it wrote says so. The reader (`countResults`)
+calls it FAIL for any text that starts with `FAIL` at any depth, a row with an `error` and a non-empty `pageErrors`; a file with no result it knows
+(`checks`, `flows`, `screens`, `looks`, `steps`, or one list of checks) is FAIL too and the line names the file. A new shape of evidence is red in
+`scripts/releaseWalkGroups.test.mjs`. What a walk could not check (COULD-NOT-CHECK) is not red: `open` of the step and the last line count it.
+A spec may run as long as its config and its own `test.setTimeout` let it, and 5 minutes more. A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file. In `<dir>`:
 
-- `result.json`: id, width, the steps with verdict and seconds; no reason, no address, no login;
+- `result.json`: id, width, the steps with verdict, seconds and `open`; no reason, no address, no login;
 - `made.json`: `{ studios, logins }`, every name written before it is made, so what a cut run left can be removed;
 - `accounts/`, `out/` (the evidence), `logs/` (the output of each process, with the reasons): NOT for a public place.
 
@@ -74,7 +77,9 @@ EVERY kit spec, web and android, at 320 and 412 css px as well as at its own wid
 - each `test(...)` is registered once per width as `<title> [own]`, `<title> [w320]`, `<title> [w412]`;
 - android (`apk`, `apk-full`): every page of `chromium.connectOverCDP` gets `Emulation.setDeviceMetricsOverride` (the
   WebView viewport over CDP, kept for the test); web: every new context of the `browser` fixture and of
-  `chromium/webkit.launch` gets the width as its viewport (a spec's own height is replaced by 640 at 320, 915 at 412);
+  `chromium/webkit.launch`, and `launchPersistentContext` of both, gets the width as its viewport (a spec's own height is replaced by 640 at 320,
+  915 at 412). A walk that opens a browser another way is red in `scripts/releaseWalkGroups.test.mjs`. `web:states` and `web-full:passTitles` set the
+  widths of their own tables on the page (`setViewportSize`), so they measure those at every width of the loop;
 - evidence: own width in `STAND_PASS_OUT` as before, a loop width in `STAND_PASS_OUT/w320`, `/w412` (it starts from the
   `fresh.json` and `*-state.json` the run left in the base folder, so the chains between shards hold at every width);
 - the specs read the evidence folder when they load, so ONE process runs ONE width: `KIT_WIDTHS=<own|320|412>` (the
@@ -121,7 +126,7 @@ folder, pushes the category and the services, sets the two settings). «The app 
 | `apk:passNarrow` | `apk/passNarrow.ts` | screens-clients, screens-orders, screens-settings, screens-notifications, screens-studio | apk-narrow | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`); the rows of `P14_CHANGE=1` last |
 | `web:passCrawl` | `web/passCrawl.ts` (`P14_ENGINE`) | screens-auth, app-layout, screens-orders, screens-clients, screens-bookings, screens-settings | web-crawl-c, web-crawl-w | the web pair; signs it out: alone |
 | `web:passDocs` | `web/passDocs.ts` (`P14_B7`, `P14_ENGINE`) | screens-orders, app-order-documents | web-acts-c, web-acts-w (r146, r147 printed and signed, r1410), web-docs-c, web-docs-w (failed, stale, ready, docs) | the web pair |
-| `web:passWrite` | `web/passWrite.ts` (`P14_PHASE`, `P14_ENGINE`) | screens-clients, screens-orders, screens-payouts, screens-settings, screens-bookings | web-write-c, web-write-w, web-long (long names) | the web pair; phases in order a, b2, b3, c, t (`p14w-<engine>-state.json`); web-long: the studios of `web/seed.ts` (`P14_ACCOUNT`). WebKit: a with `P14_PERSIST=1`, no b2. Phase c in a group is its two booking flows (`P14_ONLY`): its catalog-edit names a service of «Стенд Сайт», `web-full:passWrite` walks that check |
+| `web:passWrite` | `web/passWrite.ts` (`P14_PHASE`, `P14_ENGINE`) | screens-clients, screens-orders, screens-payouts, screens-settings, screens-bookings | web-write-c, web-write-w, web-long (long names) | the web pair; phases in order a, b2, b3, c, t (`p14w-<engine>-state.json`); web-long: the studios of `web/seed.ts` (`P14_ACCOUNT`). WebKit: a with `P14_PERSIST=1`, no b2. Phase c takes the service of its catalog-edit from `P14_SVC` (what `seedPair.ts` prints); with none that flow is COULD-NOT-CHECK |
 | `web:states` | `web/states.ts` (`P14_MODE`) | screens-clients, screens-orders, screens-payouts, screens-studio, app-layout | web-states-c, web-states-w | the studios of `web/seed.ts`, new ones per engine; rows, then change (it uses up the leads) |
 | `web:crawl` | `web/crawl.ts` (`P14_W`, `P14_PART`) | screens-orders, screens-clients, screens-studio, screens-settings, screens-notifications, screens-onboarding, app-layout | web-narrow (states), web-long (routes) | the studios of `web/seed.ts`; routes also the web pair (as `<STAND_PASS_SECRETS>/web`) |
 | `web:probe` | `web/probe.ts` | app-layout, screens-orders, screens-clients, screens-settings, screens-studio | web-narrow | the studios of `web/seed.ts` |
@@ -184,5 +189,5 @@ LEFT: no build 7 case is missing from build 8.
 
 ## Left
 
-- A group is proved by the dry run and by the lock; its first walk on the stand is the first run of the release checks. The lanes of the matrix (which machine
-  takes which group) are `ci/stand-runner`, not this folder.
+- A group is proved by the dry run and by the lock; its first walk on the stand is the first run of the release checks. Which machine takes which group and
+  width is the lanes `release-web` and `release-app` of `ci/stand-runner`, not this folder.

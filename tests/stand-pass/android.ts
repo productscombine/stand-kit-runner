@@ -4,6 +4,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { leaveAccount } from './leaveAccount';
 import { adbPath } from './standPass';
 
 const ADB = adbPath();
@@ -120,11 +121,8 @@ export async function signOutNative(p: Page): Promise<{ ok: boolean; dialog: boo
   const btn = p.getByRole('button', { name: /Выйти из аккаунта/ }).first();
   if (!(await btn.isVisible().catch(() => false))) { await btn.scrollIntoViewIfNeeded().catch(() => {}); }
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: 'no «Выйти из аккаунта» button on /settings: ' + (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
-  await btn.click(); await p.waitForTimeout(1200);
-  const yes = p.getByRole('button', { name: /Выйти всё равно/ }).first(); let dialog = false;
-  if (await yes.isVisible().catch(() => false)) { dialog = true; await yes.click(); }
-  else { const alt = p.getByRole('button', { name: /^Выйти$/ }).first(); if (await alt.isVisible().catch(() => false)) { dialog = true; await alt.click(); } }
-  const out = await p.getByPlaceholder('Логин').waitFor({ state: 'visible', timeout: 60_000 }).then(() => true).catch(() => false);
+  await btn.click();
+  const { ok: out, dialog } = await leaveAccount(p);
   return { ok: out, dialog, note: out ? 'login screen' : 'login field never appeared: ' + (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
 }
 

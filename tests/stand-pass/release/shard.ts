@@ -4,7 +4,8 @@
 // THE WIDTH LOOP (widths.ts, kit-merge-1-4-p3-2212): each `test(...)` of a spec is registered once per width of KIT_WIDTHS
 // (default own,320,412) as `<title> [own|w320|w412]`. A loop width is set on every page the walk opens: android through
 // the WebView viewport over CDP (Emulation.setDeviceMetricsOverride on each page of chromium.connectOverCDP), web through
-// the page viewport (every newContext of the browser fixture and of chromium/webkit.launch). Each width writes its
+// the page viewport (every newContext of the browser fixture and of chromium/webkit.launch, and launchPersistentContext of
+// both). A walk opens a browser in no other way: scripts/releaseWalkGroups.test.mjs names one that does. Each width writes its
 // evidence to its own folder (widths.ts widthDir); the specs read that folder when they load, so one process runs ONE
 // width (shards.ts and apk-full/passRun.ts start one per width) and a process given several is stopped before it starts.
 // Before the walk it prints «KIT START <shard> <screens> device <width>». A DRY RUN (P58_CDP_URL + P58_DRY_URL: a throwaway
@@ -39,6 +40,10 @@ if (WIDTHS.length === 1) process.env.STAND_PASS_OUT = openWidthDir(OUT_BASE, WID
 /** The width of the running test (0 = its own) and how it is set (cdp for the WebView, viewport for a browser). */
 let current = 0;
 let android = false;
+/** The width the next browsers are opened at, and whether the walk drives the WebView (then no web browser of it is sized). */
+export function walkAt(w: number, overCdp: boolean): void { current = w; android = overCdp; }
+/** The options of a context with the loop width as its viewport; the own width and an android walk keep theirs. */
+const atWidth = <T extends object>(o: T): T => (current && !android ? { ...o, viewport: { width: current, height: KIT_HEIGHT[current] ?? 900 } } : o);
 const sessions: unknown[] = []; // a CDP override lasts while its session lives: kept for the test
 /** Set a loop width on one page and give back its window.innerWidth. */
 export async function sizePage(page: Page, w: number, overCdp: boolean): Promise<number> {
@@ -57,12 +62,14 @@ function sizeBrowser(b: Browser): Browser {
   if (sized.has(b)) return b;
   sized.add(b);
   const open = b.newContext.bind(b);
-  b.newContext = (async (o: Parameters<Browser['newContext']>[0] = {}) => (current && !android ? open({ ...o, viewport: { width: current, height: KIT_HEIGHT[current] ?? 900 } }) : open(o))) as Browser['newContext'];
+  b.newContext = (async (o: Parameters<Browser['newContext']>[0] = {}) => open(atWidth(o))) as Browser['newContext'];
   return b;
 }
 for (const type of [chromium, webkit]) {
   const launch = type.launch.bind(type);
   type.launch = (async (...a: Parameters<typeof type.launch>) => sizeBrowser(await launch(...a))) as typeof type.launch;
+  const persistent = type.launchPersistentContext.bind(type);
+  type.launchPersistentContext = (async (dir: string, o: Parameters<typeof type.launchPersistentContext>[1] = {}) => persistent(dir, atWidth(o))) as typeof type.launchPersistentContext;
 }
 const connect = chromium.connectOverCDP.bind(chromium);
 chromium.connectOverCDP = (async (...a: Parameters<typeof chromium.connectOverCDP>) => {
@@ -81,8 +88,7 @@ const kit = base.extend<{ shard: void }>({
     const screens = info.tags.map((t) => t.replace(/^@/, ''));
     const bad = screens.filter((s) => !mapUnits().has(s));
     if (!screens.length || bad.length) throw new Error(`release kit: ${shardOf(info.file)} needs screen tags that are unit ids of docs/project-map.json (has ${screens.join(',') || 'none'})`);
-    current = Number(info.annotations.find((a) => a.type === 'kit-width')?.description ?? 0);
-    android = isAndroid(info.file);
+    walkAt(Number(info.annotations.find((a) => a.type === 'kit-width')?.description ?? 0), isAndroid(info.file));
     process.env.STAND_PASS_OUT = openWidthDir(OUT_BASE, current);
     if (isDry()) {
       const browser = await connect(process.env.P58_CDP_URL!);

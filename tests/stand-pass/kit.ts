@@ -66,9 +66,14 @@ export function iosTargetOf(spec: string, targets: { specs: Record<string, true 
   return { run: false, why: typeof v === 'string' ? v : `${spec} has no entry in tests/stand-pass/ios/targets.ts (node scripts/screen-cases-ios.mjs targets --write)` };
 }
 
+/**
+ * The start of the app under test has its own time: without it the first walk of a job pays for the start of the device out of its
+ * own ceiling (the iPhone driver takes minutes). The android and ios functions of `use` inherit it; written in `use` it does nothing.
+ */
+export const APP_START_MS = 900_000;
 export const test = base.extend<{ app: Page; kitGate: void }>({
   // the web default: the browser page of the project. An option, so the android project replaces it in its `use`.
-  app: [async ({ page }, use, info) => { console.log(`KIT START ${path.basename(info.file)} web ${info.project.name}`); await use(page); }, { option: true }],
+  app: [async ({ page }, use, info) => { console.log(`KIT START ${path.basename(info.file)} web ${info.project.name}`); await use(page); }, { option: true, timeout: APP_START_MS }],
   // before any page: may this case run on this target? A web android-only case and an android run with no device are skipped
   // with their reason (the list reporter prints it); a spec with no case in the map is red, never run unmapped.
   kitGate: [async ({}, use, info) => {

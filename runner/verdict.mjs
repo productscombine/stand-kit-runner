@@ -3,24 +3,74 @@
 // full list of that platform by the maps, every spec passed and every job ended well. A lost, missing, doubled or foreign shard is
 // RED. One platform is never a proof for another. A case that stopped at a step only the native shell can take is listed on its
 // own and not counted as passed; a stop the map does not name, or a passed Android case with no evidence, is RED.
+// The release lanes (release-web, release-app) are read the same way: every group of groups.ts at every width, once, all its steps
+// passed. What their walks could not check is no red; the first line counts it by group, so a rise is seen.
+// A run of some lanes only (LANES of the job) is never GREEN: when all it walked passed, its word is PART.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LANES, PLATFORMS, laneSpecs, platformMap, readStops, readWeights, splitShards } from './kitShard.mjs';
+import { LANES, PLATFORMS, RELEASE_LANES, RUN_LANES, laneSpecs, lanesOf, platformMap, readStops, readWeights, releaseKit, splitShards, unitKey, unitOf } from './kitShard.mjs';
 import { redact } from './redact.mjs';
+import { openText } from './runShard.mjs';
+import { walkJobs } from './waiting.mjs';
 
 const same = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
 
-/** What each lane must report: { web: [[spec, ...], ...], ... }, and `full`, the list of each platform by the maps (platformMap). */
-export function expectedShards(root) {
+/**
+ * What each lane must report: { web: [[spec, ...], ...], ... }, and `full`, the list of each platform by the maps (platformMap).
+ * `release`: the same of the release lanes, their full lists from groups.ts and widths.ts, never from the split or a report.
+ */
+export async function expectedShards(root) {
   const weights = readWeights(path.join(root, 'weights.json'));
-  return { full: platformMap(root), lanes: Object.fromEntries(Object.entries(LANES).map(([lane, n]) => [lane, splitShards(laneSpecs(root, lane), n, weights)])) };
+  const { units, steps } = await releaseKit(root);
+  return { release: { full: units, steps, lanes: Object.fromEntries(Object.entries(RELEASE_LANES).map(([lane, n]) => [lane, splitShards(units[lane], n, weights)])) }, full: platformMap(root), lanes: Object.fromEntries(Object.entries(LANES).map(([lane, n]) => [lane, splitShards(laneSpecs(root, lane), n, weights)])) };
 }
 
-/** Pure: { green, why, notExercised, counts }, the last three lists of lines. `jobs` = the result of each lane's jobs as GitHub names it. */
-export function judge({ results, expected, jobs, build, sha }) {
-  const why = []; const notExercised = []; const counts = [];
-  for (const [lane, shards] of Object.entries(expected.lanes)) {
-    if (jobs?.[lane]?.result !== 'success') why.push(`${lane}: its jobs ended «${jobs?.[lane]?.result ?? 'unknown'}»`);
+/** Pure: why a unit of a report is no pass, or ''. Its steps must be the steps of its group, each of them passed. */
+function unitFault(u, steps) {
+  if (!steps) return 'is of no group';
+  const rows = Array.isArray(u.steps) ? u.steps : [];
+  if (u.verdict !== 'PASS') return String(u.verdict);
+  if (!same(rows.map((s) => JSON.stringify([s?.shard, s?.env])), steps.map((s) => JSON.stringify([s.shard, s.env])))) return 'its steps are not the steps of the group';
+  const bad = rows.filter((s) => s.verdict !== 'PASS');
+  return bad.length ? `${bad.length} step(s) did not pass` : '';
+}
+
+/** Pure: { why, passed, open } of one release lane: `passed` = how many units, `open` = its units that left something unchecked. */
+function judgeUnits({ lane, results, release, build, sha }) {
+  const why = []; const times = new Map(); const passed = new Set(); const open = [];
+  const shards = release.lanes[lane]; const full = release.full[lane];
+  const say = (key) => { const { group, width } = unitOf(key); return `${group} ${width}`; };
+  shards.forEach((units, k) => {
+    const name = `${lane} ${k + 1}/${shards.length}`;
+    const own = results.filter((r) => r?.lane === lane && r.i === k + 1);
+    const rows = own.flatMap((r) => (Array.isArray(r.units) ? r.units : [])).map((u) => ({ ...u, key: unitKey(u?.group, u?.width) }));
+    for (const u of rows) times.set(u.key, (times.get(u.key) ?? 0) + 1);
+    if (own.length !== 1) { why.push(`${name}: ${own.length ? `${own.length} reports` : 'no report'}`); return; }
+    const [r] = own;
+    if (r.n !== shards.length) why.push(`${name}: it reports ${r.i}/${r.n}`);
+    if (r.build !== build || r.sha !== sha) why.push(`${name}: a report of another build or another copy of the kit`);
+    if (!same(rows.map((u) => u.key).sort(), [...units].sort())) why.push(`${name}: its units are not the units of this job`);
+    const bad = rows.map((u) => [u, unitFault(u, Object.hasOwn(release.steps, u.group ?? '') ? release.steps[u.group] : null)]).filter(([, f]) => f);
+    for (const u of rows) { if (!bad.some(([x]) => x === u)) passed.add(u.key); if (u.open > 0) open.push(u); }
+    if (r.verdict !== 'GREEN' || bad.length) why.push(`${name}: ${r.verdict}${bad.length ? `: ${bad.map(([u, f]) => `${say(u.key)} ${f}`).join(', ')}` : ''}`);
+  });
+  const lists = [['NOT WALKED', full.filter((u) => !times.has(u))], ['WALKED TWICE', [...times].filter(([, n]) => n > 1).map(([u]) => u)], ['A UNIT OF NO GROUP', [...times.keys()].filter((u) => !full.includes(u))]];
+  for (const [what, list] of lists) if (list.length) why.push(`${what} ON ${PLATFORMS[lane]}: ${list.map(say).join(', ')}`);
+  return { why, open, passed: full.filter((u) => passed.has(u) && times.get(u) === 1).length };
+}
+
+/**
+ * Pure: { verdict, green, why, notExercised, counts, sums }: three lists of lines, and the sums of the first line. `jobs` = the result of
+ * each lane's jobs as GitHub names it, `lanes` = the lanes this run was started for.
+ */
+export function judge({ results, expected, jobs, build, sha, lanes = Object.keys(RUN_LANES) }) {
+  const why = []; const notExercised = []; const counts = []; const open = [];
+  const n = { specs: 0, ofSpecs: 0, units: 0, ofUnits: 0 };
+  for (const lane of Object.keys(RUN_LANES)) {
+    const ended = jobs?.[lane]?.result ?? 'unknown';
+    if (ended !== (lanes.includes(lane) ? 'success' : 'skipped')) why.push(`${lane}: its jobs ended «${ended}»${lanes.includes(lane) ? '' : ', and this run was not started for them'}`);
+  }
+  for (const [lane, shards] of Object.entries(expected.lanes).filter(([l]) => lanes.includes(l))) {
     const full = expected.full[lane];
     const walked = new Set(); const passed = new Set(); const stopped = new Set();
     shards.forEach((files, k) => {
@@ -53,24 +103,34 @@ export function judge({ results, expected, jobs, build, sha }) {
     const extra = [...walked].filter((s) => !Object.hasOwn(full, s));
     if (extra.length) why.push(`${lane}: ${extra.length} spec(s) that are not of its list`);
     counts.push(`${PLATFORMS[lane]}: passed ${passed.size}, not exercised ${stopped.size}, of ${Object.keys(full).length}`);
+    n.specs += passed.size; n.ofSpecs += Object.keys(full).length;
   }
-  const foreign = results.filter((r) => !expected.lanes[r?.lane]?.[r?.i - 1]);
+  for (const lane of Object.keys(expected.release.lanes).filter((l) => lanes.includes(l))) {
+    const said = judgeUnits({ lane, results, release: expected.release, build, sha });
+    why.push(...said.why); open.push(...said.open);
+    counts.push(`${PLATFORMS[lane]}: passed ${said.passed} of ${expected.release.full[lane].length} unit(s)${openText(said.open)}`);
+    n.units += said.passed; n.ofUnits += expected.release.full[lane].length;
+  }
+  const foreign = results.filter((r) => !lanes.includes(r?.lane) || !(expected.lanes[r.lane] ?? expected.release.lanes[r.lane])?.[r.i - 1]);
   if (foreign.length) why.push(`${foreign.length} report(s) of no shard of this run`);
-  return { green: why.length === 0, why, notExercised, counts };
+  const sums = [...(n.ofSpecs ? [`specs passed ${n.specs} of ${n.ofSpecs}`] : []), ...(n.ofUnits ? [`release units passed ${n.units} of ${n.ofUnits}`] : [])].join(', ') + openText(open);
+  const verdict = why.length ? 'RED' : lanes.length < Object.keys(RUN_LANES).length ? 'PART' : 'GREEN';
+  return { verdict, green: verdict === 'GREEN', why, notExercised, counts, sums };
 }
 
-export function main([dir], { root = process.cwd(), env = process.env, out = console.log } = {}) {
-  const expected = expectedShards(root);
+export async function main([dir], { root = process.cwd(), env = process.env, out = console.log } = {}) {
+  const expected = await expectedShards(root);
   const files = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.json')) : [];
   const results = files.map((f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } });
   let jobs = null;
   try { jobs = JSON.parse(env.JOBS); } catch { /* unknown jobs are red below */ }
-  const said = judge({ results, expected, jobs, build: env.BUILD, sha: env.GITHUB_SHA });
-  const { green } = said;
+  let said; let lanes = [];
+  try { lanes = lanesOf(env.LANES); said = judge({ results, expected, jobs, build: env.BUILD, sha: env.GITHUB_SHA, lanes }); } catch (e) { said = { verdict: 'RED', why: [e.message], notExercised: [], counts: [], sums: 'nothing was judged' }; }
+  const { verdict } = said;
   const [why, notExercised, counts] = [said.why, said.notExercised, said.counts].map((list) => list.map((l) => redact(l)));
-  const lines = [`STAND KIT ${green ? 'GREEN' : 'RED'} build ${env.BUILD} kit ${env.GITHUB_SHA}: ${results.length} of ${Object.values(expected.lanes).flat().length} shard(s) reported`, ...counts, ...notExercised, ...why.map((w) => `- ${w}`)];
+  const lines = [`STAND KIT ${verdict} build ${env.BUILD} kit ${env.GITHUB_SHA}: ${results.length} of ${walkJobs(lanes)} shard(s) reported, ${redact(said.sums)}${verdict === 'PART' ? `; only ${lanes.join(',')}: no verdict on the build` : ''}`, ...counts, ...notExercised, ...why.map((w) => `- ${w}`)];
   for (const l of lines) out(l);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
-  if (env.VERDICT_FILE) fs.writeFileSync(env.VERDICT_FILE, `${JSON.stringify({ verdict: green ? 'GREEN' : 'RED', build: env.BUILD, sha: env.GITHUB_SHA, run: env.GITHUB_RUN_ID ?? null, counts, notExercised, why }, null, 1)}\n`);
-  return green ? 0 : 1;
+  if (env.VERDICT_FILE) fs.writeFileSync(env.VERDICT_FILE, `${JSON.stringify({ verdict, lanes, build: env.BUILD, sha: env.GITHUB_SHA, run: env.GITHUB_RUN_ID ?? null, counts, notExercised, why }, null, 1)}\n`);
+  return verdict === 'RED' ? 1 : 0;
 }

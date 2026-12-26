@@ -6,6 +6,7 @@
 // they are dealt heaviest first, a spec with no weight taking the median. Every spec lands in exactly one shard.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const KIT_DIR = 'tests/stand-pass';
 /** The testMatch of tests/stand-pass/playwright.config.ts: what a spec of the kit is. */
@@ -20,8 +21,46 @@ export const SPEC_RE = /^ntwalk-.*\.spec\.ts$/;
  * from the first full run (target: under 45 minutes of wall).
  */
 export const LANES = Object.freeze({ web: 10, app: 20, ios: 5 });
+/**
+ * The lanes of the release walks (tests/stand-pass/release) and how many jobs walk each. Their unit is a group of groups.ts at one
+ * width of widths.ts, not a spec. No job holds more than UNITS_MAX of them, as a job ends at 6 hours, and all the jobs of a run stay
+ * under the 100 that one answer of the GitHub API lists (scripts/kitShard.mjs --status).
+ */
+export const RELEASE_LANES = Object.freeze({ 'release-web': 34, 'release-app': 14 });
+export const UNITS_MAX = 4;
+/** Every lane of a run with its number of jobs. */
+export const RUN_LANES = Object.freeze({ ...LANES, ...RELEASE_LANES });
+export const isRelease = (lane) => Object.hasOwn(RELEASE_LANES, lane);
 /** How the public texts name the platform of a lane. */
-export const PLATFORMS = Object.freeze({ web: 'WEB', app: 'ANDROID', ios: 'IOS' });
+export const PLATFORMS = Object.freeze({ web: 'WEB', app: 'ANDROID', ios: 'IOS', 'release-web': 'RELEASE WEB', 'release-app': 'RELEASE ANDROID' });
+
+/** The lanes a start names: «all», or names of RUN_LANES with a comma and no space, as the conditions of the workflow read them. */
+export function lanesOf(text) {
+  if (text === undefined || text === 'all') return Object.keys(RUN_LANES);
+  const named = String(text).split(',');
+  const bad = named.filter((l) => !Object.hasOwn(RUN_LANES, l));
+  if (bad.length) throw new Error(`kit shard: no lane «${bad.join(', ')}»: all, or ${Object.keys(RUN_LANES).join(',')} with no space`);
+  return Object.keys(RUN_LANES).filter((l) => named.includes(l));
+}
+
+/** A unit of a release lane as one text, the key of the split and of weights.json: `web-crawl-c@320`. */
+export const unitKey = (group, width) => `${group}@${width}`;
+export const unitOf = (key) => { const at = key.lastIndexOf('@'); return { group: key.slice(0, at), width: key.slice(at + 1) }; };
+
+/**
+ * The full lists of the release lanes, from the groups and the widths of the kit: { units: { <lane>: [key, ...] }, steps: { <group>:
+ * [{ shard, env }] } }. Both files import nothing but node, so the public copy alone reads them; loaded here, when asked, and not above.
+ */
+export async function releaseKit(root) {
+  const load = (f) => import(pathToFileURL(path.join(root, KIT_DIR, 'release', f)).href);
+  const [{ GROUPS, SIGN_UP_PAUSE_MS }, { KIT_WIDTHS, widthArg }] = await Promise.all(['groups.ts', 'widths.ts'].map(load));
+  const units = Object.fromEntries(Object.keys(RELEASE_LANES).map((l) => [l, []]));
+  for (const g of GROUPS) {
+    if (!isRelease(`release-${g.lane}`)) throw new Error(`kit shard: the group ${g.id} is of no release lane («${g.lane}»)`);
+    units[`release-${g.lane}`].push(...KIT_WIDTHS.map((w) => unitKey(g.id, widthArg(w))));
+  }
+  return { units, steps: Object.fromEntries(GROUPS.map((g) => [g.id, g.steps.map(({ shard, env }) => ({ shard, env }))])), pause: SIGN_UP_PAUSE_MS };
+}
 
 const byPath = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // never localeCompare: its order is the machine's
 

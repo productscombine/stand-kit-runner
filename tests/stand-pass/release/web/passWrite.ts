@@ -192,9 +192,10 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
     });
   }
   if (PHASE === 'c') {
-    const SVC = '78f5d367-2c3d-436e-b49a-d3326426f78b'; // «Мойка двигателя» of «Стенд Сайт»
+    const SVC = process.env.P14_SVC; // «Мойка двигателя» of the pair: what web-full/seedPair.ts prints
     const priceInput = () => p.locator('div:has(> label:text-is("Цена"))').locator('input').first();
-    await flow('catalog-edit', async () => {
+    if (!SVC) { raw.flows.push({ flow: 'catalog-edit', result: 'COULD-NOT-CHECK', note: 'no P14_SVC' }); save(); console.log('FLOW catalog-edit COULD-NOT-CHECK no P14_SVC'); }
+    else await flow('catalog-edit', async () => {
       await go('/settings/services/' + SVC); await p.waitForTimeout(3000);
       const inp = priceInput(); await inp.waitFor({ timeout: 20000 });
       const before = await inp.inputValue(); const next = String((Number(before) || 1000) + 10);

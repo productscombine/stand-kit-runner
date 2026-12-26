@@ -1,4 +1,4 @@
-// One job of the matrix (tests-parallel-ci-2112): `node runner/cli.mjs shard <web|app|ios> i/N [--dry]`, from the root of the
+// One job of the matrix (tests-parallel-ci-2112): `node runner/cli.mjs shard <lane> i/N [--dry]`, from the root of the
 // checkout, after the inputs are fetched and kit-support.tgz is unpacked over it.
 //
 // The walk is the kit's own command (scripts/screen-cases-android.mjs and scripts/screen-cases-ios.mjs `kit`), given the specs
@@ -8,12 +8,17 @@
 // It writes $RUNNER_TEMP/shard-result/shard-<lane>-<i>.json, the only file a job uploads: spec names, verdicts, seconds and
 // the native-only steps a walk stopped at (kind and step, read from its evidence). The output and the evidence stay on the machine. --dry walks nothing on the stand (P58_CDP_URL and P58_DRY_URL, or their iOS twins)
 // and its result says «DRY», which the verdict never takes as green.
+//
+// A job of release-web or release-app walks groups of tests/stand-pass/release, each at one width, one after another, by the kit's own
+// runner (release/group.ts): it makes the studio of the group, walks its steps and writes result.json and made.json into a folder of
+// its own, $RUNNER_TEMP/release/<group>-<width>. The report of the job names each unit and each step with its verdict and seconds.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { STAND_SECRETS, parseStandEnv } from './fetchInputs.mjs';
-import { PLATFORMS, kitSpecs, laneSpecs, parseShard, platformMap, readStops, readWeights, splitShards } from './kitShard.mjs';
+import { KIT_DIR, PLATFORMS, isRelease, kitSpecs, laneSpecs, parseShard, platformMap, readStops, readWeights, releaseKit, splitShards, unitKey, unitOf } from './kitShard.mjs';
 import { firstLine, redact } from './redact.mjs';
 
 /** The name every studio of a run starts with: a run deletes no other (cleanStudio.mjs). */
@@ -31,13 +36,33 @@ export function jobEnv(outer, { dry = false } = {}) {
   return env;
 }
 
+/** The number and the attempt of this run, as every name a job gives starts; a run with none makes nothing. */
+function runName(env) {
+  if (!/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !/^\d+$/.test(env.GITHUB_RUN_ATTEMPT ?? '')) throw new Error('GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is not set');
+  return `gh${env.GITHUB_RUN_ID}a${env.GITHUB_RUN_ATTEMPT}`;
+}
+
+/** What a release job gives group.ts: `run` stands in every login, `prefix` starts every studio, and no other job has either. */
+export function releaseNames({ env, lane, i }) {
+  const run = `${runName(env)}-${lane}-s${i}`;
+  return { run, prefix: `${KIT_PREFIX}${run}` };
+}
+/** The folder of one unit of a job: its accounts, evidence and logs stay in it. */
+export const unitDir = (temp, { group, width }) => path.join(temp, 'release', `${group}-${width}`);
+/** The account files the seeds of a unit left, parsed. One that does not parse was cut in the middle and is none. */
+export function unitAccounts(dir) {
+  const at = path.join(dir, 'accounts');
+  return !fs.existsSync(at) ? [] : fs.readdirSync(at, { recursive: true }).map(String).filter((f) => f.endsWith('.json'))
+    .flatMap((f) => { try { return [JSON.parse(fs.readFileSync(path.join(at, f), 'utf8'))]; } catch { return []; } }).filter((a) => a?.email && a?.password);
+}
+
 /** The logins and the studio of one job, named by the run, the attempt, the lane and the shard: no two jobs share them. */
 export async function pairFor({ load, env, lane, i }) {
-  if (!/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !/^\d+$/.test(env.GITHUB_RUN_ATTEMPT ?? '')) throw new Error('GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is not set');
+  const name = runName(env);
   const [{ PLATFORM_PAIRS }, { shardPair }] = await Promise.all(['stand-fill/plan.mjs', 'lib/screenCasesQueue.mjs'].map(load));
   const target = lane === 'app' ? 'android' : lane;
   // the kit names a pair by the minute, one shard after another on one box; here every job of LANES may start in the same minute
-  const run = `gh${env.GITHUB_RUN_ID}a${env.GITHUB_RUN_ATTEMPT}-${lane}`;
+  const run = `${name}-${lane}`;
   return { ...shardPair(PLATFORM_PAIRS.find((p) => p.key === target) ?? PLATFORM_PAIRS[0], { run, i, target }), studio: `${KIT_PREFIX}${run}-s${i}` };
 }
 
@@ -109,21 +134,28 @@ export function appNames(dir, host) {
   return fs.readdirSync(dir, { recursive: true }).some((f) => /\.js$/.test(String(f)) && fs.readFileSync(path.join(dir, String(f)), 'utf8').includes(host));
 }
 
-async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
-  const load = (f) => import(pathToFileURL(path.join(root, 'scripts', f)).href);
-  const target = lane === 'app' ? 'android' : lane;
-  if (!dry) {
-    const { standHosts } = await load('lib/stagingVmDeploy.mjs');
-    const hosts = standHosts(env);
-    const why = standProblem(env, hosts);
-    if (why) throw new Error(`the run was refused: ${why}`);
-    if (lane === 'ios' && !(env.IOS_APP_PATH && appNames(env.IOS_APP_PATH, new URL(hosts.api).host))) throw new Error('the run was refused: the iOS app is not a build of the stand');
-    // the stand on the VM is off when idle: asked before the job makes anything; an answer of any status is a stand that is on
-    if (hosts.target === 'vm') {
-      const { STAND_UP_CMD, requireStandAwake } = await load('lib/standAwake.mjs');
-      if (!(await requireStandAwake(hosts.health)).ok) throw new Error(`the stand is off: this is no verdict on the build. Wake it on the laptop (${STAND_UP_CMD}), then press «Re-run failed jobs»`);
-    }
+/** The closed helpers of the kit, by their path under scripts. */
+const scriptsOf = (root) => (f) => import(pathToFileURL(path.join(root, 'scripts', f)).href);
+
+/** What stands before every walk of every lane, before a job makes anything: the addresses are the stand's own, and it is on. */
+async function standReady({ load, env, lane }) {
+  const { standHosts } = await load('lib/stagingVmDeploy.mjs');
+  const hosts = standHosts(env);
+  const why = standProblem(env, hosts);
+  if (why) throw new Error(`the run was refused: ${why}`);
+  if (lane === 'ios' && !(env.IOS_APP_PATH && appNames(env.IOS_APP_PATH, new URL(hosts.api).host))) throw new Error('the run was refused: the iOS app is not a build of the stand');
+  // the stand on the VM is off when idle: asked before the job makes anything; an answer of any status is a stand that is on
+  if (hosts.target === 'vm') {
+    const { STAND_UP_CMD, requireStandAwake } = await load('lib/standAwake.mjs');
+    if (!(await requireStandAwake(hosts.health)).ok) throw new Error(`the stand is off: this is no verdict on the build. Wake it on the laptop (${STAND_UP_CMD}), then press «Re-run failed jobs»`);
   }
+  return hosts;
+}
+
+async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
+  const load = scriptsOf(root);
+  const target = lane === 'app' ? 'android' : lane;
+  if (!dry) await standReady({ load, env, lane });
   const accounts = (dir) => { for (const f of fs.readdirSync(dir)) if (f.endsWith('.json')) { const a = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); secrets.push(a.password, a.email); } return dir; };
   const fresh = async () => {
     const [{ loadConfig, makeApi }, { ensurePair, pairDir }, { fillSettings }, { fillCatalogAndClients }, { FILES }] = await Promise.all(
@@ -157,12 +189,109 @@ async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
   return { exit, report: fs.existsSync(reportFile) ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : null, evidence: path.join(temp, 'kit/shard-1/evidence'), kinds };
 }
 
-export async function main(argv, { root = process.cwd(), env: outer = process.env, out = console.log, run = walk } = {}) {
+const VERDICTS = ['PASS', 'FAIL', 'NOT RUN', 'DRY'];
+/**
+ * Pure: one unit as the report of the job names it, from the result.json group.ts left (null = none) and its exit code. The steps are
+ * those of groups.ts: one the file does not hold did not run, and a word that is no verdict of group.ts (a skip) is not a pass.
+ */
+export function unitRow({ group, width, steps, result, exit }) {
+  const own = result?.id === group && result?.width === width && Array.isArray(result.steps) ? result.steps : [];
+  const count = (n) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
+  const rows = steps.map(({ shard, env }, k) => {
+    const r = own[k]?.shard === shard && JSON.stringify(own[k].env) === JSON.stringify(env) ? own[k] : null;
+    return { shard, env, verdict: !r ? 'NOT RUN' : VERDICTS.includes(r.verdict) ? r.verdict : 'FAIL', seconds: count(r?.seconds), open: count(r?.open) };
+  });
+  const all = (v) => rows.length > 0 && rows.every((r) => r.verdict === v);
+  const whole = exit === 0 && own.length === rows.length;
+  const verdict = whole && all('PASS') ? 'PASS' : whole && all('DRY') ? 'DRY' : !rows.length || all('NOT RUN') ? 'NOT RUN' : 'FAIL';
+  return { group, width, verdict, seconds: rows.reduce((n, r) => n + r.seconds, 0), open: rows.reduce((n, r) => n + r.open, 0), steps: rows };
+}
+
+/** Pure: « , could not check: <group> <n>, ...» of the units that left something unchecked, or nothing. */
+export function openText(units) {
+  const by = new Map();
+  for (const u of units) if (u.open > 0) by.set(u.group, (by.get(u.group) ?? 0) + u.open);
+  return by.size ? `, could not check: ${[...by].sort(([a], [b]) => (a < b ? -1 : 1)).map(([g, n]) => `${g} ${n}`).join(', ')}` : '';
+}
+
+/** group.ts for one unit. Its own lines (no reason, no address, no login) go to the log; all it prints stays in job.txt of the machine. */
+function groupRun({ args, cwd, env, file, line }) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { cwd, env });
+    const keep = (l) => fs.appendFileSync(file, `${l}\n`);
+    readline.createInterface({ input: child.stdout }).on('line', (l) => { keep(l); if (l.startsWith('GROUP ')) line(l); });
+    readline.createInterface({ input: child.stderr }).on('line', keep);
+    child.on('error', () => resolve(1));
+    child.on('close', (code) => resolve(code ?? 1));
+  });
+}
+
+/** The build that stands on the stand, which the walks compare the page and the APK with (P14_SHA). */
+async function standBuild(front) {
+  let sha;
+  try { sha = (await (await fetch(`${front}/version.json`, { redirect: 'error', signal: AbortSignal.timeout(20_000) })).json())?.build?.sha; } catch { /* said below */ }
+  if (!/^[0-9a-f]{7,40}$/.test(sha ?? '')) throw new Error('the front of the stand does not say which build it is (version.json): nothing was walked');
+  return sha;
+}
+
+/** The units of one release job, one after another. `done(row)` is called after each, so a job cut in the middle still says what it walked. */
+async function walkUnits({ lane, i, units, steps, pause, dry, root, temp, env, secrets, log, done, group = groupRun, sleep = (t) => new Promise((r) => setTimeout(r, t)) }) {
+  const own = {};
+  if (!dry) {
+    const load = scriptsOf(root);
+    const hosts = await standReady({ load, env, lane });
+    const { run, prefix } = releaseNames({ env, lane, i });
+    Object.assign(own, { KIT_RUN: run, KIT_STUDIO_PREFIX: prefix, P14_SHA: await standBuild(hosts.front) });
+  }
+  for (const [k, unit] of units.entries()) {
+    if (k && !dry) await sleep(pause); // each unit signs its own studio up
+    const dir = unitDir(temp, unit);
+    fs.mkdirSync(dir, { recursive: true });
+    const args = ['--experimental-strip-types', '--no-warnings', path.join(root, KIT_DIR, 'release/group.ts'), unit.group, '--width', unit.width, '--temp', dir, ...(dry ? ['--dry'] : [])];
+    const exit = await group({ args, cwd: root, env: { ...env, ...own }, file: path.join(dir, 'job.txt'), line: log });
+    for (const a of unitAccounts(dir)) secrets.push(a.password, a.email);
+    let result = null;
+    try { result = JSON.parse(fs.readFileSync(path.join(dir, 'result.json'), 'utf8')); } catch { /* none: nothing ran */ }
+    done(unitRow({ ...unit, steps: steps[unit.group], result, exit }));
+  }
+}
+
+async function releaseJob({ lane, i, n, dry, root, outer, out, group, sleep }) {
+  const temp = outer.RUNNER_TEMP;
+  const { units: full, steps, pause } = await releaseKit(root);
+  const units = splitShards(full[lane], n, readWeights(path.join(root, 'weights.json')))[i - 1].map(unitOf);
+  const rows = units.map((u) => unitRow({ ...u, steps: steps[u.group], result: null, exit: 1 }));
+  const secrets = [];
+  const say = (line) => out(redact(line, secrets));
+  const write = (verdict) => {
+    const dir = path.join(temp, 'shard-result');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `shard-${lane}-${i}.json`), `${JSON.stringify({ lane, i, n, build: outer.BUILD ?? null, sha: outer.GITHUB_SHA ?? null, verdict, units: rows }, null, 1)}\n`);
+  };
+  write('RED');
+  let thrown = null;
+  try {
+    const env = jobEnv(outer, { dry });
+    for (const k of STAND_SECRETS) if (env[k]) secrets.push(env[k]);
+    await walkUnits({ lane, i, units, steps, pause, dry, root, temp, env, secrets, log: say, group, sleep, done: (row) => { rows[rows.findIndex((r) => unitKey(r.group, r.width) === unitKey(row.group, row.width))] = row; write('RED'); } });
+  } catch (e) { thrown = e; }
+  if (thrown) say(`shard ${lane} ${i}/${n}: ${firstLine(thrown.message, secrets)}`);
+  for (const r of rows) say(`${r.verdict} ${r.group} ${r.width} ${r.seconds} s`);
+  const passed = rows.filter((r) => r.verdict === 'PASS').length;
+  const well = !thrown && rows.every((r) => r.verdict === (dry ? 'DRY' : 'PASS'));
+  const verdict = dry ? 'DRY' : well ? 'GREEN' : 'RED';
+  write(verdict);
+  out(`shard ${lane} ${i}/${n}: ${verdict}, ${PLATFORMS[lane]}: passed ${passed} of ${rows.length} unit(s)${openText(rows)}`);
+  return well ? 0 : 1;
+}
+
+export async function main(argv, { root = process.cwd(), env: outer = process.env, out = console.log, run = walk, group, sleep } = {}) {
   const [lane, shard] = argv;
   const dry = argv.includes('--dry');
   const { i, n } = parseShard(shard);
   const temp = outer.RUNNER_TEMP;
   if (!temp) throw new Error('shard: RUNNER_TEMP is not set');
+  if (isRelease(lane)) return releaseJob({ lane, i, n, dry, root, outer, out, group, sleep });
   const specs = splitShards(laneSpecs(root, lane), n, readWeights(path.join(root, 'weights.json')))[i - 1];
   const secrets = [];
   const say = (line) => out(redact(line, secrets));

@@ -23,7 +23,7 @@ the folder hold specs, helpers, the config, docs and the map only: so the templa
 ```yaml
 ios-kit:
   name: iOS kit, shard ${{ matrix.shard }} of 5
-  runs-on: macos-15
+  runs-on: macos-26
   timeout-minutes: 90
   strategy:
     fail-fast: false

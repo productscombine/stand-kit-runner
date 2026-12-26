@@ -12,7 +12,7 @@
 //   click       elementClick after the element is visible and enabled (retried until the timeout, like Playwright)
 //   fill        elementClear + elementSendKeys (an empty value: clear, then one input event so React reads it)
 //   text        innerText = getElementText; textContent, evaluate and evaluateAll = executeScript / executeAsyncScript
-//   visible     isElementDisplayed; enabled = isElementEnabled; inputValue = getElementProperty(value)
+//   visible     Playwright's own rule read in the page (SEEN below), never the driver's isElementDisplayed; enabled = isElementEnabled; inputValue = getElementProperty(value)
 //   goto        navigateTo (a path is read against the app's own origin, capacitor://localhost); reload = refresh
 //   screenshot  takeScreenshot (the device screen), written to the path given
 //   keyboard    performActions (key); mouse.click performActions (pointer at viewport x, y)
@@ -224,6 +224,8 @@ export const RESOLVE = String.raw`function (steps) {
       if (ls.length) return norm(ls.map(contentText).join(' '));
       return norm(el.getAttribute('title') || el.getAttribute('placeholder') || '');
     }
+    // a button (the app's switch is one) inside or beside its label is named by the label, as a browser does
+    if (t === 'button') { var lb = labelsOf(el); if (lb.length) return norm(lb.map(contentText).join(' ')); }
     if (t === 'img') return norm(el.getAttribute('alt') || el.getAttribute('title') || '');
     if (t === 'fieldset') { var lg = el.querySelector('legend'); if (lg) return contentText(lg); }
     if (FROM_CONTENT.indexOf(role) >= 0) { var c = contentText(el); if (c) return c; }
@@ -244,7 +246,7 @@ export const RESOLVE = String.raw`function (steps) {
     under(root).forEach(function (e) {
       var t = tag(e);
       if (t === 'label' && test(contentText(e), p, exact)) {
-        var c = e.htmlFor ? document.getElementById(e.htmlFor) : e.querySelector('input,select,textarea');
+        var c = e.htmlFor ? document.getElementById(e.htmlFor) : e.querySelector('button,input,select,textarea');
         if (c) out.push(c);
       } else if (e.hasAttribute('aria-label') && test(e.getAttribute('aria-label'), p, exact)) out.push(e);
       else if (e.hasAttribute('aria-labelledby') && test(nameOf(e, roleOf(e)), p, exact)) out.push(e);
@@ -332,6 +334,17 @@ type RoleOpts = { name?: string | RegExp; exact?: boolean };
 type TextOpts = { exact?: boolean };
 type FilterOpts = { hasText?: string | RegExp; hasNotText?: string | RegExp; has?: IosLocator };
 
+/**
+ * Pure: the driver refused because the page drew the element anew, or cannot act on it yet: nothing was done with it. The call is
+ * then made again on the element the locator names NOW, up to its timeout, as Playwright does by itself. What the page's own code
+ * threw is never this.
+ */
+export const redrawn = (e: unknown): boolean => {
+  const said = String((e as Error)?.message ?? e);
+  return !(e instanceof TimeoutError) && !said.includes(PAGE_THREW) && /stale element|does not exist in cache|not (?:currently )?(?:interactable|visible)/i.test(said);
+};
+const PAGE_THREW = 'evaluate threw in the page';
+
 export class IosLocator {
   constructor(readonly page: IosPage, readonly steps: Step[]) {}
 
@@ -366,32 +379,35 @@ export class IosLocator {
   }
   async count(): Promise<number> { return (await this.refs()).length; }
   async all(): Promise<IosLocator[]> { const n = await this.count(); return Array.from({ length: n }, (_, i) => this.nth(i)); }
+  /** Now, not in time: no element = false. */
   async isVisible(): Promise<boolean> {
-    const [id] = await this.refs();
-    return id ? Boolean(await this.page.driver.isElementDisplayed(id)) : false;
+    return this.page.settled(`isVisible ${this}`, async () => {
+      const [id] = await this.refs();
+      return id ? this.seen(id) : false;
+    });
   }
-  async isEnabled(o: { timeout?: number } = {}): Promise<boolean> { return Boolean(await this.page.driver.isElementEnabled(await this.one(o.timeout))); }
+  async isEnabled(o: { timeout?: number } = {}): Promise<boolean> { return this.on(o.timeout, async (id) => Boolean(await this.page.driver.isElementEnabled(id))); }
   async isDisabled(o: { timeout?: number } = {}): Promise<boolean> { return !(await this.isEnabled(o)); }
   async isEditable(o: { timeout?: number } = {}): Promise<boolean> {
-    const id = await this.one(o.timeout);
-    if (!(await this.page.driver.isElementEnabled(id))) return false;
-    return !(await this.page.driver.getElementProperty(id, 'readOnly'));
+    return this.on(o.timeout, async (id) => Boolean(await this.page.driver.isElementEnabled(id)) && !(await this.page.driver.getElementProperty(id, 'readOnly')));
   }
   async isChecked(o: { timeout?: number } = {}): Promise<boolean> {
-    return Boolean(await this.page.driver.executeScript(`var e = arguments[0]; return e.checked === true || e.getAttribute('aria-checked') === 'true';`, [this.ref(await this.one(o.timeout))]));
+    return this.on(o.timeout, async (id) => Boolean(await this.page.driver.executeScript(`var e = arguments[0]; return e.checked === true || e.getAttribute('aria-checked') === 'true';`, [this.ref(id)])));
   }
-  async innerText(o: { timeout?: number } = {}): Promise<string> { return String(await this.page.driver.getElementText(await this.one(o.timeout))); }
-  async allInnerTexts(): Promise<string[]> { const out: string[] = []; for (const id of await this.refs()) out.push(String(await this.page.driver.getElementText(id))); return out; }
+  async innerText(o: { timeout?: number } = {}): Promise<string> { return this.on(o.timeout, async (id) => String(await this.page.driver.getElementText(id))); }
+  async allInnerTexts(): Promise<string[]> {
+    return this.page.settled(`allInnerTexts ${this}`, async () => { const out: string[] = []; for (const id of await this.refs()) out.push(String(await this.page.driver.getElementText(id))); return out; });
+  }
   async textContent(o: { timeout?: number } = {}): Promise<string | null> {
-    return (await this.page.driver.executeScript('return arguments[0].textContent;', [this.ref(await this.one(o.timeout))])) as string | null;
+    return this.on(o.timeout, async (id) => (await this.page.driver.executeScript('return arguments[0].textContent;', [this.ref(id)])) as string | null);
   }
-  async inputValue(o: { timeout?: number } = {}): Promise<string> { return String((await this.page.driver.getElementProperty(await this.one(o.timeout), 'value')) ?? ''); }
-  async getAttribute(name: string, o: { timeout?: number } = {}): Promise<string | null> { return this.page.driver.getElementAttribute(await this.one(o.timeout), name); }
+  async inputValue(o: { timeout?: number } = {}): Promise<string> { return this.on(o.timeout, async (id) => String((await this.page.driver.getElementProperty(id, 'value')) ?? '')); }
+  async getAttribute(name: string, o: { timeout?: number } = {}): Promise<string | null> { return this.on(o.timeout, (id) => this.page.driver.getElementAttribute(id, name)); }
   async evaluate<R = unknown>(fn: (el: any, arg?: any) => R | Promise<R>, arg?: unknown, o: { timeout?: number } = {}): Promise<R> {
-    return this.page.callIn(fn, [this.ref(await this.one(o.timeout)), arg]) as Promise<R>;
+    return this.on(o.timeout, (id) => this.page.callIn(fn, [this.ref(id), arg]) as Promise<R>);
   }
   async evaluateAll<R = unknown>(fn: (els: any[], arg?: any) => R | Promise<R>, arg?: unknown): Promise<R> {
-    return this.page.callIn(fn, [(await this.refs()).map((id) => this.ref(id)), arg]) as Promise<R>;
+    return this.page.settled(`evaluateAll ${this}`, async () => this.page.callIn(fn, [(await this.refs()).map((id) => this.ref(id)), arg]) as Promise<R>);
   }
 
   // ---- waits and actions
@@ -401,7 +417,7 @@ export class IosLocator {
       const ids = await this.refs();
       if (state === 'attached') return ids.length > 0;
       if (state === 'detached') return ids.length === 0;
-      const shown = ids.length > 0 && Boolean(await this.page.driver.isElementDisplayed(ids[0]));
+      const shown = ids.length > 0 && (await this.seen(ids[0]));
       return state === 'visible' ? shown : !shown;
     });
   }
@@ -410,29 +426,40 @@ export class IosLocator {
     await this.page.until(`click ${this}`, o.timeout, async () => {
       const [id] = await this.refs();
       if (!id) { last = 'no element'; return false; }
-      if (!o.force && !(await this.page.driver.isElementDisplayed(id))) { last = 'not visible'; return false; }
+      if (!o.force && !(await this.seen(id))) { last = 'not visible'; return false; }
       if (!o.force && !(await this.page.driver.isElementEnabled(id))) { last = 'not enabled'; return false; }
       await this.page.driver.executeScript(`arguments[0].scrollIntoView({ block: 'center', inline: 'center' });`, [this.ref(id)]);
-      try { await this.page.driver.elementClick(id); return true; } catch (e) { last = String((e as Error)?.message ?? e).slice(0, 160); return false; }
+      if ((await this.page.driver.executeScript(TAP_IN_PAGE, [this.ref(id), true])) === true) return true;
+      try { await this.page.driver.elementClick(id); return true; } catch (e) { last = String((e as Error)?.message ?? e).slice(0, 160); }
+      // the driver judges by its own look, which is wrong about some buttons: seen, enabled and on top by ours, the button is pressed
+      if (!NOT_BY_DRIVER.test(last)) return false;
+      const tap = await this.page.driver.executeScript(TAP_IN_PAGE, [this.ref(id), false]);
+      if (tap !== true) last = `at its middle stands ${String(tap)}; ${last}`;
+      return tap === true;
     }, () => last);
     await this.page.syncUrl();
   }
   async check(o: { timeout?: number } = {}): Promise<void> { if (!(await this.isChecked(o))) await this.click(o); }
   async fill(value: string, o: { timeout?: number } = {}): Promise<void> {
-    const id = await this.actionable(o.timeout);
-    await this.page.driver.elementClear(id);
-    // React keeps its own value: an input event after the clear makes it read the empty field, then the typing counts
-    await this.page.driver.executeScript(INPUT_EVENT, [this.ref(id)]);
-    if (value !== '') await this.page.driver.elementSendKeys(id, value);
+    // a field drawn anew in the middle is filled from the clear again, so nothing is typed twice
+    await this.on(o.timeout, async (id) => {
+      try { await this.page.driver.elementClear(id); } catch (e) {
+        if (!NOT_BY_DRIVER.test(String((e as Error)?.message ?? e))) throw e;
+        await this.page.driver.executeScript(FILL_IN_PAGE, [this.ref(id), value]); // seen and enabled by our own look: filled as Playwright fills
+        return;
+      }
+      // React keeps its own value: an input event after the clear makes it read the empty field, then the typing counts
+      await this.page.driver.executeScript(INPUT_EVENT, [this.ref(id)]);
+      if (value !== '') await this.page.driver.elementSendKeys(id, value);
+    }, true);
   }
-  async blur(o: { timeout?: number } = {}): Promise<void> { await this.page.driver.executeScript('arguments[0].blur();', [this.ref(await this.one(o.timeout))]); }
+  async blur(o: { timeout?: number } = {}): Promise<void> { await this.on(o.timeout, (id) => this.page.driver.executeScript('arguments[0].blur();', [this.ref(id)])); }
   async scrollIntoViewIfNeeded(o: { timeout?: number } = {}): Promise<void> {
-    await this.page.driver.executeScript(`arguments[0].scrollIntoView({ block: 'center', inline: 'center' });`, [this.ref(await this.one(o.timeout))]);
+    await this.on(o.timeout, (id) => this.page.driver.executeScript(`arguments[0].scrollIntoView({ block: 'center', inline: 'center' });`, [this.ref(id)]));
   }
   async selectOption(value: string | { label?: string; value?: string }, o: { timeout?: number } = {}): Promise<string[]> {
-    const id = await this.actionable(o.timeout);
     const want = typeof value === 'string' ? { value } : value;
-    const got = await this.page.driver.executeScript(SELECT_OPTION, [this.ref(id), want]);
+    const got = await this.on(o.timeout, (id) => this.page.driver.executeScript(SELECT_OPTION, [this.ref(id), want]), true);
     if (got === null) throw new Error(`ios shim: selectOption: no option ${JSON.stringify(want)} in ${this}`);
     return [String(got)];
   }
@@ -440,23 +467,69 @@ export class IosLocator {
 
   // ---- helpers
   ref(id: string): ElementRef { return { [ELEMENT_KEY]: id, ELEMENT: id }; }
-  /** The first element, waiting up to the timeout for it to be attached. */
-  async one(timeout?: number): Promise<string> {
-    let id = '';
-    await this.page.until(`resolve ${this}`, timeout, async () => { [id] = await this.refs(); return Boolean(id); });
-    return id;
-  }
-  /** The first element, visible and enabled (what Playwright waits for before it acts). */
-  async actionable(timeout?: number): Promise<string> {
-    let id = '';
-    await this.page.until(`act on ${this}`, timeout, async () => {
-      [id] = await this.refs();
-      return Boolean(id) && Boolean(await this.page.driver.isElementDisplayed(id)) && Boolean(await this.page.driver.isElementEnabled(id));
+  async seen(id: string): Promise<boolean> { return Boolean(await this.page.driver.executeScript(SEEN, [this.ref(id)])); }
+  /** `act` on the first element once it is attached (`ready`: visible and enabled too, what Playwright waits for before it acts). */
+  async on<R>(timeout: number | undefined, act: (id: string) => Promise<R>, ready = false): Promise<R> {
+    let out!: R;
+    await this.page.until(`${ready ? 'act on' : 'resolve'} ${this}`, timeout, async () => {
+      const [id] = await this.refs();
+      if (!id) return false;
+      if (ready && !((await this.seen(id)) && (await this.page.driver.isElementEnabled(id)))) return false;
+      out = await act(id);
+      return true;
     });
-    return id;
+    return out;
   }
 }
 
+/**
+ * Is the element seen, by the rule Playwright applies on the other two targets: it has a box and is not `visibility: hidden`; one
+ * with `display: contents` is seen by its children. The driver's own answer (isElementDisplayed) said «not visible» for 30 s about
+ * buttons the same walk pressed on Android.
+ */
+export const SEEN = `var box = function (r) { return r.width > 0 && r.height > 0; };
+  var seen = function (e) {
+    var c = getComputedStyle(e);
+    if (c.display === 'contents') {
+      for (var n = e.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 1 && seen(n)) return true;
+        if (n.nodeType === 3) { var g = document.createRange(); g.selectNodeContents(n); if (g.getBoundingClientRect && box(g.getBoundingClientRect())) return true; }
+      }
+      return false;
+    }
+    if (e.checkVisibility && !e.checkVisibility()) return false;
+    return c.visibility === 'visible' && box(e.getBoundingClientRect());
+  };
+  return seen(arguments[0]);`;
+/**
+ * A button that opens a menu listens to the press of a finger (pointerdown), and the driver's click sends mouse events alone: no menu
+ * ever opened. Such a button gets the whole tap from the page; the driver's click on top of it would be refused, because an open menu
+ * lets nothing under it be pressed. The second argument false: another
+ * element gets a click, when it is what stands on top at its middle, else says what does. False = no such button.
+ */
+const TAP_IN_PAGE = `var e = arguments[0], menu = e.closest('[aria-haspopup="menu"]'), b = menu || e;
+  var r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  var at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: x, clientY: y };
+  if (menu) {
+    var P = window.PointerEvent || MouseEvent, finger = Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, at);
+    b.dispatchEvent(new P('pointerdown', finger)); b.dispatchEvent(new P('pointerup', finger));
+  } else {
+    if (arguments[1]) return false;
+    var top = document.elementFromPoint(x, y), field = document.activeElement;
+    // the open keyboard has moved the page past its edge and no scroll brings the button back: it is closed as a person does, and the click comes again
+    if (!top && field && field !== document.body) field.blur();
+    if (!top || !b.contains(top)) return (top ? '<' + top.tagName.toLowerCase() + ' class="' + String(top.getAttribute('class')).slice(0, 80) + '">' : 'nothing') + ' (' + Math.round(x) + ',' + Math.round(y) + ' of ' + innerWidth + 'x' + innerHeight + ')';
+    b = top;
+  }
+  b.dispatchEvent(new MouseEvent('click', at));
+  return true;`;
+/** What Playwright's own fill does: focus, the whole value at once, one input event. */
+const FILL_IN_PAGE = `var e = arguments[0]; e.focus();
+  var proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, arguments[1]);
+  e.dispatchEvent(new Event('input', { bubbles: true }));`;
+/** The driver refuses by its own look at the element; nothing was done with it. */
+const NOT_BY_DRIVER = /not (?:currently )?(?:interactable|visible)/i;
 const INPUT_EVENT = `arguments[0].dispatchEvent(new Event('input', { bubbles: true }));`;
 const SELECT_OPTION = `var s = arguments[0], w = arguments[1];
   var o = Array.prototype.find.call(s.options, function (x) { return w.label !== undefined ? x.label === w.label || x.text.trim() === w.label : x.value === w.value; });
@@ -543,15 +616,26 @@ export class IosPage {
 
   // ---- navigation
   async goto(to: string, o: { timeout?: number } = {}): Promise<null> {
-    await this.driver.navigateTo(this.resolve(to));
-    await this.loaded(o.timeout ?? 60_000);
+    const url = this.resolve(to);
+    await this.driver.navigateTo(url);
+    await this.loaded(o.timeout ?? 60_000, () => this.driver.executeScript('window.location.assign(arguments[0]);', [url]));
     return null;
   }
-  async reload(o: { timeout?: number } = {}): Promise<null> { await this.driver.refresh(); await this.loaded(o.timeout ?? 60_000); return null; }
+  async reload(o: { timeout?: number } = {}): Promise<null> { await this.driver.refresh(); await this.loaded(o.timeout ?? 60_000, () => this.driver.executeScript('window.location.reload();', [])); return null; }
   async goBack(): Promise<null> { await this.driver.back(); await this.nap(300); await this.syncUrl(); return null; }
-  /** After a full load: the document is complete, the recorder and the init scripts run again (a new document has none). */
-  async loaded(timeout: number): Promise<void> {
-    await this.until('the page load', timeout, async () => (await this.driver.executeScript('return document.readyState;', [])) === 'complete');
+  /**
+   * After a full load: the document is a NEW one (it has no recorder) and complete; the recorder and the init scripts run again. The
+   * driver may answer before the page went, and a walk then filled a form that was about to go: a page that stays for 10 s is sent
+   * once more by `again`.
+   */
+  async loaded(timeout: number, again: () => Promise<unknown>): Promise<void> {
+    const since = this.now();
+    let sent = false;
+    await this.until('the page load', timeout, async () => {
+      const at = await this.driver.executeScript(`return window.__izziIos ? 'the old page' : document.readyState;`, []);
+      if (at === 'the old page' && !sent && this.now() - since >= 10_000) { sent = true; await again(); }
+      return at === 'complete';
+    });
     await this.start();
   }
   /** The recorder of answers and errors, then every init script, in the document now on view. */
@@ -574,7 +658,7 @@ export class IosPage {
   }
   async callIn(fn: unknown, args: unknown[]): Promise<unknown> {
     const out = (await this.driver.executeAsyncScript(callScript(fn, args.length), args)) as { v?: unknown; e?: string } | null;
-    if (out && typeof out === 'object' && 'e' in out && out.e !== undefined) throw new Error(`ios shim: evaluate threw in the page: ${out.e}`);
+    if (out && typeof out === 'object' && 'e' in out && out.e !== undefined) throw new Error(`ios shim: ${PAGE_THREW}: ${out.e}`);
     return out?.v ?? null;
   }
   async addInitScript(fn: ((arg?: any) => unknown) | string, arg?: unknown): Promise<void> {
@@ -638,13 +722,22 @@ export class IosPage {
   waitForEvent(event: string): never { throw new IosNeeds(event === 'download' ? 'download' : event === 'page' ? 'external-app' : 'android-shell', `Page.waitForEvent('${event}')`); }
   close(): never { throw new IosNeeds(NEEDS_MEMBERS['Page.close'], 'Page.close'); }
 
-  /** Polls `check` until it holds or the timeout (default 30 s) runs out; the timeout names what it waited for. */
+  /** `read` once; anew while the page draws its elements between the look and the read. */
+  async settled<R>(what: string, read: () => Promise<R>): Promise<R> {
+    let out!: R;
+    await this.until(what, undefined, async () => { out = await read(); return true; });
+    return out;
+  }
+
+  /** Polls `check` until it holds or the timeout (default 30 s) runs out; the timeout names what it waited for. An element drawn anew is «not yet». */
   async until(what: string, timeout: number | undefined, check: () => Promise<boolean>, why?: () => string): Promise<void> {
     const limit = timeout ?? DEFAULT_TIMEOUT;
     const end = this.now() + limit;
     for (;;) {
-      if (await check()) return;
-      if (this.now() >= end) throw new TimeoutError(`ios shim: Timeout ${limit}ms exceeded: ${what}${why?.() ? ` (${why()})` : ''}`);
+      let drawn = '';
+      try { if (await check()) return; } catch (e) { if (!redrawn(e)) throw e; drawn = String((e as Error)?.message ?? e).slice(0, 160); }
+      const say = drawn || why?.();
+      if (this.now() >= end) throw new TimeoutError(`ios shim: Timeout ${limit}ms exceeded: ${what}${say ? ` (${say})` : ''}`);
       await this.nap(POLL_MS);
     }
   }

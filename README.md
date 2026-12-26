@@ -4,17 +4,32 @@ Release checks of a test stand, run in parallel on GitHub's machines. This repos
 it here, the next copy replaces the whole tree. Each commit names the source commit it was copied from.
 
 - `tests/stand-pass/`: the walks (Playwright).
-- `runner/`: the split into shards, the fetch of the inputs, the run of one shard, the removal of its studio, the verdict.
-- `.github/workflows/stand-kit.yml`: web jobs, Android emulator jobs, iOS simulator jobs, one verdict. How many of each: `LANES` in
+- `runner/`: the split into jobs, the fetch of the inputs, the run of one job, the removal of its studios, the verdict.
+- `.github/workflows/stand-kit.yml`: five lanes of jobs and one verdict. How many jobs of each: `LANES` and `RELEASE_LANES` in
   `runner/kitShard.mjs`.
+
+| lane | jobs | what one unit is | where it is walked |
+|---|---|---|---|
+| `web` | 10 | a spec `ntwalk-*` | Chromium |
+| `app` | 20 | a spec `ntwalk-*` | the app in an Android emulator |
+| `ios` | 5 | a spec `ntwalk-*` | the app in an iOS simulator |
+| `release-web` | 34 | a group of `tests/stand-pass/release/groups.ts` at one width (own, 320, 412): 102 units | Chrome and WebKit |
+| `release-app` | 14 | the same, 42 units | the app in an Android emulator |
+
+A release job walks its units one after another by `tests/stand-pass/release/group.ts`: each makes a studio of its own and keeps a
+folder of its own. The report names each unit and each step with its verdict and seconds.
+
+A start may name some lanes (the input `lanes`, for example `release-web,release-app`, a comma and no space). The verdict of such a
+run says PART when all it walked passed, never GREEN: only a run of all lanes is a verdict on the build.
 
 The walks do not run from this repository alone. Their helpers, the app builds and the stand's keys are fetched at run time
 with a key only this repository's settings hold (`STAND_INPUTS_URL`, `STAND_INPUTS_KEY`). A pull request starts nothing,
 and a fork has no key.
 
 Every case is walked once per platform: a case green on web proves nothing for the Android app. The verdict is GREEN only when
-every shard reported, the file lists of each platform make the full list of that platform, and every spec passed. A missing
-shard is RED. «Re-run failed jobs» runs only the red shards again.
+every shard reported, the file lists of each platform make the full list of that platform, and every spec passed; for a release lane,
+every group at every width once, with all its steps passed. A missing shard is RED, and the units it held are named. What a release
+walk could not check is not red: the first line counts it by group. «Re-run failed jobs» runs only the red shards again.
 
 Some Android walks reach a step only the native shell can take (a file pick, a download, another app, a second sign-in) and
 stop there. The verdict lists each one, «NOT EXERCISED ON ANDROID: <spec> from <step> (<kind>)», and does not count it as passed.

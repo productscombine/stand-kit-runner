@@ -179,8 +179,7 @@ const WEB: Group[] = [
   ...each((e, k) => ({ id: `web-crawl-${k}`, lane: 'web', seed: WEB_PAIR, steps: [step('web:passCrawl', { P14_ENGINE: e })], why: 'the crawl ends with the sign-out: alone' })),
   ...each((e, k) => ({
     id: `web-write-${k}`, lane: 'web', seed: WEB_PAIR, why: 'one order through the phases of the write flow, handed on in p14w-<engine>-state.json',
-    // catalog-edit of phase c opens a service of «Стенд Сайт» by its id: here the two booking flows; web-full walks catalog-edit
-    steps: [...write('web:passWrite', e), step('web:passWrite', { P14_PHASE: 'c', P14_ENGINE: e, P14_ONLY: 'booking' }), step('web:passWrite', { P14_PHASE: 'c', P14_ENGINE: e, P14_ONLY: 'booking-arrived' }), step('web:passWrite', { P14_PHASE: 't', P14_ENGINE: e })],
+    steps: [...write('web:passWrite', e), step('web:passWrite', { P14_PHASE: 'c', P14_ENGINE: e, P14_SVC: '$svc' }), step('web:passWrite', { P14_PHASE: 't', P14_ENGINE: e })],
   })),
   ...each((e, k) => ({
     id: `web-acts-${k}`, lane: 'web', seed: WEB_PAIR, why: 'the own act and the reopened act, each on orders of its own',

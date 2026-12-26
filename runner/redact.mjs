@@ -13,4 +13,4 @@ export function redact(text, secrets = []) {
 /** The first line of an error, without colour codes, redacted and cut: the lines under it hold the filled values. */
 export const firstLine = (text, secrets = []) =>
   // eslint-disable-next-line no-control-regex
-  redact(String(text ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').find((l) => l.trim()) ?? 'no reason given', secrets).trim().slice(0, 200);
+  redact(String(text ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').find((l) => l.trim()) ?? 'no reason given', secrets).trim().slice(0, 900);
