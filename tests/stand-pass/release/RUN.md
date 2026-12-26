@@ -10,6 +10,9 @@ the emulator; never prod, never a stand reset. Run from the repo root.
 | `web/` | the web pass, build 8 (documents, write flow, state tables, narrow widths) | #5048 (merged) |
 | `web-full/` | the web full set, build 8 (its narrow crawl folded into the width loop, part 3) | #5046 (merged) |
 
+The site and the APK a pass walks are built on GitHub by `scripts/native/github-stand-build.mjs`; the whole order of commands for a
+release build is in `docs/deployment.md`, «The site and the APK of a release build on GitHub».
+
 ## The shared parts
 
 - `accounts.ts`: the ONE accounts resolver. An account is asked for by NAME only (`account('ntowner2')`,
@@ -69,6 +72,36 @@ In no group, each with its reason in `NOT_IN_CLOUD`: phase `a2` of the three wri
 there), `web:states` `P14_MODE=same` (two builds served locally), `apk-full:passNew` `P14_NEW=static` (the tar.exe of Windows).
 Widths other than the loop's (`web:crawl` with `P14_W=360` or `375`) stay a run by hand.
 
+## A changed place, walked on GitHub's machines (kit-run-named-spec-2612)
+
+What is new or changed in a build is walked by a spec of its own on the branch of the pass, with no wait for a merge and no emulator here:
+
+1. Write the spec on your branch: `tests/stand-pass/ntwalk-pass-<name>.spec.ts` (the kit walks files `ntwalk-*.spec.ts` only). Add its case to
+   `tests/stand-pass/screen-cases.json` (`targets.web`, `targets.android`) and run `node scripts/screen-cases-ios.mjs targets --write`: these two
+   say on which lanes it runs, and a lane they do not give is refused. Prove it by the dry run, commit.
+2. The inputs of the build must be made from the same commit. Give them a build name of their own, so that the inputs of the full run stay:
+   `node scripts/kitShard.mjs --inputs <build>-pass-<name> --sha <40 hex> --apk <file> --ios <zip> --env <env file>`.
+3. Run it, from the repo root:
+
+```
+node scripts/kitShard.mjs --walk --sha <40 hex> --build <build>-pass-<name> --only ntwalk-pass-<name>,ntwalk-x --lanes web,app,ios
+```
+
+It copies the kit of that commit to the branch `pass-<sha8>` of the runner repository, starts one job per spec and lane (at most 20), waits, prints
+the lines and removes the branch, after a failure too. A second walk of the same commit waits for the first to end. Put the lines into the report
+as they are:
+
+- `STAND KIT PART|RED build <build> …`, then `<lane> <spec>: PASS|FAIL|NOT RUN|could not check <seconds>` for each spec, then the reasons of
+  the red jobs. It is never a verdict on the build;
+- exit 4 = no named spec is red (read «could not check» in the first line: such a spec stopped where only the native shell goes on, that step is
+  walked by hand), 1 = red, 2 = nothing is known: the cause is in the last lines.
+
+It needs `STAND_RUNNER_REPO` and the `gh` sign-in of the laptop. With `STAND_INPUTS_URL` and `STAND_INPUTS_KEY` (the key that only reads) set it
+asks the door first and stops when the build is held from another commit. Without them (a laptop holds the key that writes, which cannot read) each
+job asks and refuses. Both ways the lines name both commits and the command that sends the inputs: run it, then walk again. It never sends them. No
+screenshot leaves the machine of a red job: the repository is public, so the reason is a redacted line of up to 900 characters. By parts:
+`--copy --sha <40 hex> --branch pass-<name>`, and `--drop-branch pass-<name>` for a branch a cut walk left.
+
 ## The width loop (rules 919, kit-merge-1-4-p3-2212)
 
 Builds 1 to 4 never set 320 or 360, and 10 of the 12 late 1.4 finds were in the code since build 3. So `shard.ts` runs
@@ -78,8 +111,11 @@ EVERY kit spec, web and android, at 320 and 412 css px as well as at its own wid
 - android (`apk`, `apk-full`): every page of `chromium.connectOverCDP` gets `Emulation.setDeviceMetricsOverride` (the
   WebView viewport over CDP, kept for the test); web: every new context of the `browser` fixture and of
   `chromium/webkit.launch`, and `launchPersistentContext` of both, gets the width as its viewport (a spec's own height is replaced by 640 at 320,
-  915 at 412). A walk that opens a browser another way is red in `scripts/releaseWalkGroups.test.mjs`. `web:states` and `web-full:passTitles` set the
-  widths of their own tables on the page (`setViewportSize`), so they measure those at every width of the loop;
+  915 at 412). A walk that opens a browser another way is red in `scripts/releaseWalkGroups.test.mjs`. A walk
+  that sets a table of widths itself (`walkWidths` of `widths.ts`: the narrow, the layers, the taps, the texts, the states)
+  walks each of them in one run only: 320 and 412 in the runs of the loop, the others in the run at the own width. One that
+  sizes the DEVICE (`wm size`) first takes off the width emulated over CDP (`deviceSizes` of `deviceSize.ts`): that one lies over
+  the device's own size or falls off at the first screenshot. `web-full:passTitles` still measures its table at every width;
 - evidence: own width in `STAND_PASS_OUT` as before, a loop width in `STAND_PASS_OUT/w320`, `/w412` (it starts from the
   `fresh.json` and `*-state.json` the run left in the base folder, so the chains between shards hold at every width);
 - the specs read the evidence folder when they load, so ONE process runs ONE width: `KIT_WIDTHS=<own|320|412>` (the
@@ -119,18 +155,36 @@ folder, pushes the category and the services, sets the two settings). «The app 
 | `apk:passCrawl` | `apk/passCrawl.ts` | screens-auth, app-layout, screens-orders, screens-clients, screens-bookings, screens-settings | apk-crawl | the app pair; signs it out: alone |
 | `apk:passCard` | `apk/passCard.ts` | screens-orders, app-order-documents | apk-acts | the app pair |
 | `apk:passOwn` | `apk/passOwn.ts` | screens-orders, app-order-documents | apk-acts | the app pair |
-| `apk:passAct` | `apk/passAct.ts` | screens-orders, app-order-documents | apk-acts | the app pair |
-| `apk:passLanded` | `apk/passLanded.ts` | screens-orders, app-order-documents | apk-acts | the app pair |
+| `apk:passAct` | `apk/passAct.ts` | screens-orders, app-order-documents | apk-acts-waiting | the app pair |
+| `apk:passLanded` | `apk/passLanded.ts` | screens-orders, app-order-documents | apk-acts-landed | the app pair |
 | `apk:passDocs` | `apk/passDocs.ts` (`P14_B5=r144`, then `docs`) | screens-orders, app-order-documents | apk-docs | the app pair |
 | `apk:passWrite` | `apk/passWrite.ts` | screens-clients, screens-orders, screens-payouts | apk-write | the app pair; for the long-name run the studios of `apk/narrow/seed.ts` (`P14_ACCOUNT=stress`, `STAND_PASS_SECRETS` = their folder) |
 | `apk:passNarrow` | `apk/passNarrow.ts` | screens-clients, screens-orders, screens-settings, screens-notifications, screens-studio | apk-narrow | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`); the rows of `P14_CHANGE=1` last |
+| `apk:newRows` | `apk/newRows.ts` (`P15_PART`) | screens-clients, screens-bookings, screens-orders | apk-new | the app pair |
+| `apk:newRowsMore` | `apk/newRowsMore.ts` (`P15_PART`) | screens-orders, screens-clients, screens-settings | apk-new2 | the app pair |
+| `apk:newRowsOwed` | `apk/newRowsOwed.ts` (`P15_PART`) | screens-orders, screens-clients, app-order-documents | apk-new3 | the app pair |
+| `apk:narrowCarried` | `apk/narrowCarried.ts` (`P15_ONLY`) | screens-orders, screens-settings, screens-clients | apk-carried | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`) |
+| `apk:oldScreens` | `apk/oldScreens.ts` | screens-orders | apk-new3 | the app pair |
+| `apk:buildThreeTaps` | `apk/buildThreeTaps.ts` (`P16_PART`) | screens-clients, screens-orders | apk-taps | the app pair |
+| `apk:buildThreeNarrow` | `apk/buildThreeNarrow.ts` (`P16_ONLY`) | screens-orders, screens-clients, screens-settings | apk-carried | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`) |
+| `apk:buildFourLayers` | `apk/buildFourLayers.ts` (`P16_PART`) | screens-clients, screens-orders, screens-settings | apk-doors, apk-inside | the app pair |
+| `apk:buildFourText` | `apk/buildFourText.ts` (`P16_PART`) | screens-clients | apk-text | the app pair |
+| `apk:signInFresh` | `apk/signInFresh.ts` (`P16_N`) | screens-auth, app-auth | apk-first | the app pair; it clears the app |
 | `web:passCrawl` | `web/passCrawl.ts` (`P14_ENGINE`) | screens-auth, app-layout, screens-orders, screens-clients, screens-bookings, screens-settings | web-crawl-c, web-crawl-w | the web pair; signs it out: alone |
 | `web:passDocs` | `web/passDocs.ts` (`P14_B7`, `P14_ENGINE`) | screens-orders, app-order-documents | web-acts-c, web-acts-w (r146, r147 printed and signed, r1410), web-docs-c, web-docs-w (failed, stale, ready, docs) | the web pair |
 | `web:passWrite` | `web/passWrite.ts` (`P14_PHASE`, `P14_ENGINE`) | screens-clients, screens-orders, screens-payouts, screens-settings, screens-bookings | web-write-c, web-write-w, web-long (long names) | the web pair; phases in order a, b2, b3, c, t (`p14w-<engine>-state.json`); web-long: the studios of `web/seed.ts` (`P14_ACCOUNT`). WebKit: a with `P14_PERSIST=1`, no b2. Phase c takes the service of its catalog-edit from `P14_SVC` (what `seedPair.ts` prints); with none that flow is COULD-NOT-CHECK |
 | `web:states` | `web/states.ts` (`P14_MODE`) | screens-clients, screens-orders, screens-payouts, screens-studio, app-layout | web-states-c, web-states-w | the studios of `web/seed.ts`, new ones per engine; rows, then change (it uses up the leads) |
 | `web:crawl` | `web/crawl.ts` (`P14_W`, `P14_PART`) | screens-orders, screens-clients, screens-studio, screens-settings, screens-notifications, screens-onboarding, app-layout | web-narrow (states), web-long (routes) | the studios of `web/seed.ts`; routes also the web pair (as `<STAND_PASS_SECRETS>/web`) |
 | `web:probe` | `web/probe.ts` | app-layout, screens-orders, screens-clients, screens-settings, screens-studio | web-narrow | the studios of `web/seed.ts` |
-| `web:ordersViews` | `web/ordersViews.ts` | screens-orders | web-narrow | the studios of `web/seed.ts` |
+| `web:ordersViews` | `web/ordersViews.ts` | screens-orders | web-narrow, web-looks-* | the studios of `web/seed.ts` |
+| `web:newRows` | `web/newRows.ts` (`P15_PART`, `P14_ENGINE`) | screens-clients, screens-bookings, screens-orders | web-new-* | a fresh pair of accounts (`STAND_PASS_SECRETS`) |
+| `web:newRowsMore` | `web/newRowsMore.ts` (`P15_PART`, `P14_ENGINE`) | screens-orders, screens-clients, screens-settings | web-new2-* | a fresh pair of accounts |
+| `web:narrowCarried` | `web/narrowCarried.ts` (`P14_ENGINE`) | screens-orders, screens-settings, screens-clients | web-carried-* | the studios of `web/seed.ts` (`P14_STUDIO`, read only) |
+| `web:buildThreeTaps` | `web/buildThreeTaps.ts` (`P16_PART`, `P14_ENGINE`) | screens-clients, screens-orders | web-taps-* | a fresh pair of accounts |
+| `web:buildThreeNarrow` | `web/buildThreeNarrow.ts` (`P16_ONLY`, `P14_ENGINE`) | screens-orders, screens-clients, screens-settings | web-carried-* | the `stress` studio of `web/seed.ts` as `ntowner2.json`, `P14_STUDIO` |
+| `web:buildThreeTabs` | `web/buildThreeTabs.ts` (`P16_PART`, `P14_ENGINE`) | screens-orders, screens-settings | web-tabs-* | a fresh pair of accounts |
+| `web:buildFourLayers` | `web/buildFourLayers.ts` (`P16_PART`, `P14_ENGINE`) | screens-clients, screens-orders, screens-settings | web-doors-*, web-inside-* | a fresh pair of accounts |
+| `web:buildFourText` | `web/buildFourText.ts` (`P16_PART`, `P14_ENGINE`) | screens-clients | web-taps-* | a fresh pair of accounts |
 | `web-full:passWrite` | `web-full/passWrite.ts` (`P14_PHASE`) | screens-clients, screens-orders, screens-payouts, screens-settings, screens-bookings | wf-write-c, wf-write-w; with `P14_ENGINE=race` wf-race-c, wf-race-w; with `photo` wf-photo-c, wf-photo-w | the web pair; phases in order a, b2, b3, c, t (`P14_SVC` of c = what `seedPair.ts` prints). WebKit: a with `P14_PERSIST=1`, no b2 |
 | `web-full:passNew` | `web-full/passNew.ts` (`P14_NEW`) | screens-clients, screens-orders, app-order-documents, screens-analytics | wf-fresh-* (blacklist, offline), wf-write-* (analytics), wf-early-* (docflash), wf-race-* (race), wf-handover-* (handover), wf-photo-c (offphoto) | a fresh studio each for blacklist and offline; the web pair for the others. race reads `p14w-race-state.json` of `passWrite` a, b2, handover the one of `passEarly` prep, offphoto `p14w-photo-state.json` of `passWrite` a; docflash needs two orders with papers |
 | `web-full:passDelta` | `web-full/passDelta.ts` (`P14_B2`) | screens-clients, screens-drafts, worker-routes | wf-delta-c, wf-delta-w | a fresh studio for each of phone, body, draft |
