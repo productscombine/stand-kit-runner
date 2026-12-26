@@ -13,7 +13,13 @@ import { execFileSync } from 'node:child_process';
 import { openWebView, signInNative, signOutNative, sessionEmail, devShot, adbFacts, pageFacts } from './android';
 import { loginViaUi } from './loginViaUi';
 import { DIR, W, env, pairCred, freshCred, ADB, SER } from './common';
+import { pressAct, toActButton } from './gKit';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService';
+import { leavePrintScreen, pressBack } from '../../backKey';
+import { pressPay } from '../payPress';
+import { inspectionEnds } from '../inspectionEnd';
+import { photosOf, photoStored, seatOf } from '../photoStored';
 
 const OW = pairCred('ntowner2');
 const S2 = pairCred('seat2-cred');
@@ -123,8 +129,7 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
     });
     await flow('order', async () => {
       const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill('Мойка');
-      await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-      await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+      await pickService(p);
       raw.classChips = (await txt(p)).match(/Класс[^.]{0,120}/)?.[0] ?? null;
       await snap('wizard-svc');
       await p.getByRole('button', { name: 'Далее' }).click();
@@ -171,8 +176,8 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
       const topAct = () => (adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=[^\n]*/)?.[0] ?? '').slice(0, 140);
       await p.waitForTimeout(3000); raw.printTop = topAct(); await snap('print-screen');
       // build 5: Back on a print screen whose preview is not loaded yet is ignored or crashes printspooler; wait first, repeat once
-      for (let k = 0; k < 3 && /printspooler/.test(k ? topAct() : raw.printTop); k++) { await p.waitForTimeout(7000); adb('shell', 'input', 'keyevent', '4'); await p.waitForTimeout(3000); }
-      raw.afterPrintTop = topAct(); save();
+      const left = await leavePrintScreen(adb, (ms) => p.waitForTimeout(ms), topAct);
+      raw.afterPrintTop = left.top; raw.printBacks = left.presses; save();
       if (!/pw\.izzi\.crm/.test(raw.afterPrintTop)) throw new Error('the app is not on top after closing the print screen: ' + raw.afterPrintTop);
       const signed = p.waitForResponse((r) => r.url().includes('/api/v1/order-docs/sign') && r.ok(), { timeout: 120000 });
       await p.getByLabel('Файл подписанного договора').setInputFiles({ name: 'signed.jpg', mimeType: 'image/jpeg', buffer: J });
@@ -183,7 +188,7 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
   }
   if (PHASE === 'b2') {
     await flow('inspection-photo', async () => {
-      const oid = st().oid; await go('/orders/' + oid); await p.waitForTimeout(4000);
+      const oid = st().oid; const seat = seatOf(p, W); await go('/orders/' + oid); await p.waitForTimeout(4000);
       await p.getByRole('button', { name: /Перейти к осмотру/ }).first().click({ timeout: 20000 }); await p.waitForTimeout(4000);
       await p.getByRole('button', { name: 'Сделать фото' }).click({ timeout: 20000 }); await p.waitForTimeout(20000);
       await snap('camera');
@@ -191,16 +196,26 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
       await p.mouse.click(vp[0] * 0.5, vp[1] * 0.9); await p.waitForTimeout(8000);
       const del = await p.getByRole('button', { name: 'Удалить фото' }).count(); await snap('shot');
       if (!del) throw new Error('no «Удалить фото» after the shutter: no photo row on the point');
+      const sent = await photoStored(photosOf(W, oid, seat), (ms) => p.waitForTimeout(ms)); // the next step starts with a cleared app
       setSt({ photoAt: new Date().toISOString() });
-      return 'photo by the in-app camera (emulator camera) on the first point; «Удалить фото» x' + del;
+      return 'photo by the in-app camera (emulator camera) on the first point; «Удалить фото» x' + del + ', on the server after ' + sent + ' s';
     });
   }
   if (PHASE === 'b3') {
     const oid = st().oid; const ctr = st().contractor;
+    // ST11: nobody jumps over an inspection that was not held, the owner too: it is finished first
+    await flow('inspection-done', async () => {
+      await pressAct(p, await toActButton(p, oid));
+      await inspectionEnds(p, oid);
+      return 'the inspection is finished with its act';
+    });
     await flow('stages', async () => {
       await go('/orders/' + oid); await p.waitForTimeout(5000);
       await p.getByRole('button', { name: 'Проверка', exact: true }).click({ timeout: 30000 });
-      const line = p.getByTestId('jump-confirm-line'); const asked = await line.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
+      const line = p.getByTestId('jump-confirm-line');
+      // the question of the jump or the work itself, whichever comes: a slow machine draws the question later than any fixed look
+      await line.or(p.getByRole('button', { name: 'Принять работу' })).first().waitFor({ state: 'visible', timeout: 40000 }).catch(() => {});
+      const asked = await line.isVisible().catch(() => false);
       if (asked) { await p.getByRole('dialog').getByRole('button', { name: /^(Закрыть и начать|Начать)$/ }).click(); await line.waitFor({ state: 'hidden', timeout: 10000 }); }
       await p.getByRole('button', { name: 'Принять работу' }).waitFor({ timeout: 40000 }); await snap('qc');
       return 'jump to «Проверка» (dialog asked ' + asked + '), «Принять работу» shown';
@@ -222,8 +237,8 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
     });
     await flow('payout', async () => {
       await p.getByRole('button').filter({ hasText: ctr }).filter({ hasText: /1\s?500\s?₽/ }).first().click({ timeout: 20000 });
-      const pay = p.getByRole('button', { name: /Выплатить сотруднику/ }); await pay.waitFor({ timeout: 15000 }); await snap('pay-sheet'); await pay.click();
-      await pay.waitFor({ state: 'hidden', timeout: 25000 }); await p.waitForTimeout(4000); const t = await txt(p); await snap('paid');
+      const pay = p.getByRole('button', { name: /Выплатить сотруднику/ }); await pay.waitFor({ timeout: 15000 }); await snap('pay-sheet'); raw.told = await pressPay(p, pay);
+      await p.waitForTimeout(4000); const t = await txt(p); await snap('paid');
       return 'payNow pressed for ' + ctr + '; screen after: ' + t.slice(0, 200);
     });
   }
@@ -405,13 +420,17 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
         raw.serverAfter = s; chk('001 server: carClassPrices true, carClassWindowAt set', s.carClassPrices === true && !!s.carClassWindowAt, JSON.stringify(s));
       } else {
         if (CASE === '002') await dlg.getByRole('button', { name: 'Позже' }).click();
-        else if (CASE === '003b') adb('shell', 'input', 'keyevent', '4');
+        else if (CASE === '003b') raw.back = await pressBack(adb, (ms) => p.waitForTimeout(ms));
         // run 2: a REAL touch (adb input tap) on the dimmed area above the window: device px (540, 400) = CSS y ~128, window top ~287
-        else if (CASE === '003u') { raw.touchAt = 'adb input tap 540 400 (device px)'; raw.dlgBoxBeforeTouch = await dlg.boundingBox().catch(() => null); adb('shell', 'input', 'tap', '540', '400'); }
+        else if (CASE === '003u') { raw.touchAt = 'adb input tap 540 400 (device px)'; raw.dlgBoxBeforeTouch = await dlg.boundingBox().catch(() => null); adb('shell', 'input', 'tap', '540', '400');
+          // a touch of the emulator is lost at times (seen once in ten runs): a window that still stands gets a second one, and the evidence says so
+          await p.waitForTimeout(3500);
+          if (await dlg.isVisible().catch(() => false)) { raw.secondTouch = true; adb('shell', 'input', 'tap', '540', '400'); }
+        }
         else { const vp = await p.evaluate(() => [window.innerWidth, window.innerHeight]); await p.mouse.click(Math.round(vp[0] / 2), 30); }
         await p.waitForTimeout(3500);
         const url = new URL(p.url()).pathname; await snap('after');
-        chk(CASE + ' window closed', !(await dlg.isVisible().catch(() => false)), (await txt(p)).slice(0, 120));
+        chk(CASE + ' window closed', !(await dlg.isVisible().catch(() => false)), (raw.back ? JSON.stringify(raw.back) + ' ' : '') + (await txt(p)).slice(0, 120));
         chk(CASE + ' URL unchanged, no navigation', url === startUrl, url + ' vs ' + startUrl);
         chk(CASE + ' app still open (back key did not leave the app)', (adb('shell', 'pidof', 'pw.izzi.crm.staging').trim().length > 0) && /pw\.izzi\.crm/.test(adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity[^\n]*/)?.[0] ?? adb('shell', 'dumpsys', 'activity', 'activities').match(/mResumedActivity[^\n]*/)?.[0] ?? ''), 'pid + resumed activity');
         await p.waitForTimeout(4000); await reloadCheck(CASE + ' window not back after reload');

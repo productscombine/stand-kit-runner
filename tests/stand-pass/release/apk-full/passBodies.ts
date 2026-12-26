@@ -1,6 +1,7 @@
 // pass-1-4-b2-apk (E): the one JSON body reader (#4889). Writes with an EMPTY body and with the literal null, plus an array and broken JSON:
 // expect 400 bad_body, never 5xx, nothing written. Staging only. node --experimental-strip-types passBodies.ts <fresh-id>
 // owner of the android pair for push-batch / error-report / blacklist-check; the fresh studio (passFresh.ts) for POST /settings and the added command routes (nothing of the pair is touched by them).
+import '../kitFetch.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DIR, W, env as E, pairCred, freshCred } from './common.ts';

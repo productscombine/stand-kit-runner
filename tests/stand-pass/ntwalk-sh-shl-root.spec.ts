@@ -13,8 +13,8 @@ test('sh-shl-root web', async ({ app: p }) => {
     await p.reload(); await p.waitForTimeout(6000); await dismissNotices(p);
     await w.ok('after a reload still on /clients', here(p).startsWith('/clients'), here(p));
     await back(p);
-    const back = await landedOn(p, (x) => x !== '/', 3000);
-    await w.ok('back does not stay on «/»', back !== '/', back);
+    const after = await landedOn(p, (x) => x !== '/', 3000);
+    await w.ok('back does not stay on «/»', after !== '/', after);
     await w.shot('root');
   }, BASIS_P12);
 });

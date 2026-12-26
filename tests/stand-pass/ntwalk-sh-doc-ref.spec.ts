@@ -21,7 +21,8 @@ test('sh-doc-ref web', async ({ app: p }) => {
       await w.ok('open order: «Заказ не отменён…»', await shown(p, NOT_CANCELLED, 30_000));
       await w.ok('open order: no «Составить акт»', !(await p.getByRole('button', { name: 'Составить акт' }).first().isVisible().catch(() => false)));
       await w.shot('open');
-      await w.need('the order is cancelled as «Клиент отменил»', await cancelOwnOrder(w, id), (await w.text()).slice(0, 200));
+      const stopped = await cancelOwnOrder(w, id);
+      await w.need('the order is cancelled as «Клиент отменил»', !stopped, stopped);
       await go(p, `/orders/${id}/documents/refusal`, 3000);
       await w.ok('cancelled, no contract: «Договор не подписан…»', await shown(p, NO_CONTRACT, 30_000));
       await w.ok('cancelled, no contract: no «Составить акт»', !(await p.getByRole('button', { name: 'Составить акт' }).first().isVisible().catch(() => false)));
