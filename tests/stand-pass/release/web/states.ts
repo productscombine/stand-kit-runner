@@ -7,6 +7,7 @@
 // P14_ONLY = comma list of scenario names. Writes only into the studio seed.ts made. Output <STAND_PASS_OUT>/p14s-*.json.
 import { chromium, webkit, type Page, type Locator, type BrowserContext } from '@playwright/test';
 import { test } from '../shard';
+import { walkWidths } from '../widths';
 import { studioAccount } from '../accounts';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,7 +25,7 @@ const DIR = outDir().replace(/\\/g, '/');
 const SH = `${DIR}/shots-states`;
 const SD = process.env.P14_STUDIO!;
 const HEIGHT: Record<number, number> = { 320: 640, 360: 740, 375: 812, 412: 892 };
-const WIDTHS = (process.env.P14_WIDTHS || '320,360,375,412').split(',').map(Number);
+const WIDTHS = process.env.P14_WIDTHS ? process.env.P14_WIDTHS.split(',').map(Number) : walkWidths([320, 360, 375, 412]);
 const json = (f: string) => JSON.parse(fs.readFileSync(`${SD}/${f}`, 'utf8'));
 const out: any = { mode: MODE, engine: ENG, startedAt: new Date().toISOString(), checks: [], builds: {}, pageErrors: [], notes: [] };
 const save = () => fs.writeFileSync(`${DIR}/p14s-${MODE}-${ENG}${TAG}.json`, JSON.stringify(out, null, 1));
