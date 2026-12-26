@@ -1,6 +1,6 @@
 // SET-INS-002E (part 11, nativelead 356): the owner works the template list. «Добавить чек-лист» makes a stub and opens the
 // editor; the walk names it `T11-13 Чек-лист`, gives it one point with a photo, saves («Шаблон сохранён»); the list shows it
-// with «1 пункт»; the row menu «Действия» hides it (tag «скрыт») and shows it again; «Удалить» asks «Удалить чек-лист?» and
+// with «Пунктов: 1»; the row menu «Действия» hides it (tag «скрыт») and shows it again; «Удалить» asks «Удалить чек-лист?» and
 // removes it with its toast. The walk never touches «Сделать по умолчанию» (a studio-wide choice). The template count is the
 // same before and after.
 import { test } from './kit';
@@ -55,8 +55,8 @@ test('set-ins-tpl web', async ({ app: p }) => {
       const saved = await settingWhen(p, (s) => (s.inspectionTemplates ?? []).find((t: any) => t.name === NAME), (t) => !!t);
       await w.ok('the template is stored with its one point', !!saved && saved.checkpoints?.length === 1, String(saved?.checkpoints?.length));
       await go(p, LIST, 3000, 'Чек-листы осмотра');
-      await w.ok('the list shows it with «1 пункт»', (await rowMenu(w, NAME).locator('xpath=ancestor::*[1]').innerText().catch(() => '')).includes('1 пункт')
-        || (await w.text()).includes('1 пункт'));
+      await w.ok('the list shows it with «Пунктов: 1»', (await rowMenu(w, NAME).locator('xpath=ancestor::*[1]').innerText().catch(() => '')).includes('Пунктов: 1')
+        || (await w.text()).includes('Пунктов: 1'));
       await rowMenu(w, NAME).click(); await p.getByRole('menuitem', { name: 'Скрыть' }).click(); await p.waitForTimeout(1500);
       const hidden = await settingWhen(p, (s) => (s.inspectionTemplates ?? []).find((t: any) => t.name === NAME)?.isVisible, (v) => v === false);
       await w.ok('«Скрыть»: stored hidden, the tag «скрыт» on view', hidden === false && (await w.text()).includes('скрыт'));

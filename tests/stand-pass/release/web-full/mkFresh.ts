@@ -2,6 +2,7 @@
 // node --env-file=<.env.local> tests/stand-pass/release/web-full/mkFresh.ts   -> prints the fresh id (creds beside the pair folder, fresh/<id>)
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import '../kitFetch.ts';
 import { freshDir } from './standEnv.ts';
 import { requireWalkStand } from '../../standEnvGuard.ts';
 import { recordMade, seedNames } from '../groups.ts';
