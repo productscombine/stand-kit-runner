@@ -217,11 +217,29 @@ const WEB: Group[] = [
     id: `wf-fresh-${k}`, lane: 'web', seed: webFresh('blacklist', 'offline', 'titles'), why: 'each walk starts from an empty studio',
     steps: [...['blacklist', 'offline'].map((P14_NEW) => step('web-full:passNew', { P14_NEW, P14_ENGINE: e, FRESH: `$fresh:${P14_NEW}` })), step('web-full:passTitles', { P14_ENGINE: e, FRESH: '$fresh:titles' })],
   })),
+  // the walks of release 1.5 (its new rows and its fixes by name); each writes clients and orders of its own, so a pair is enough
+  ...each((e, k) => ({ id: `web-tabs-${k}`, lane: 'web', seed: WEB_PAIR, why: 'two tabs of one device: ticks, settings lists, a draft', steps: ['ticks', 'lists', 'draft'].map((P16_PART) => step('web:buildThreeTabs', { P16_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({ id: `web-clock-${k}`, lane: 'web', seed: WEB_PAIR, why: 'the clock of the phone moved between two words of a checklist item', steps: [step('web:lastClock', { P14_ENGINE: e })] })),
+  ...each((e, k) => ({ id: `web-new-${k}`, lane: 'web', seed: WEB_PAIR, why: 'the client wizard, the card and the client made from an order', steps: ['wizard', 'card', 'return'].map((P15_PART) => step('web:newRows', { P15_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({ id: `web-new2-${k}`, lane: 'web', seed: WEB_PAIR, why: 'offline ticks, two devices, a hand-over without papers, a deleted client', steps: ['ticks', 'devices', 'papers', 'deleted'].map((P15_PART) => step('web:newRowsMore', { P15_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({ id: `web-taps-${k}`, lane: 'web', seed: WEB_PAIR, why: 'a double tap on «Сохранить» and on the doors that open a window', steps: [...['save', 'doors'].map((P16_PART) => step('web:buildThreeTaps', { P16_PART, P14_ENGINE: e })), step('web:buildFourText', { P14_ENGINE: e })] })),
+  ...['doors', 'inside'].flatMap((P16_PART) => each((e, k) => ({ id: `web-${P16_PART}-${k}`, lane: 'web' as const, seed: WEB_PAIR, why: 'every sheet and window under a double tap, a hold and a swipe', steps: [step('web:buildFourLayers', { P16_PART, P14_ENGINE: e })] }))),
+  ...each((e, k) => ({
+    id: `web-carried-${k}`, lane: 'web', seed: [...WEB_PAIR, { make: 'webSeed' }], why: 'the narrow rows of 1.5 on the studio with long names; the one that writes into it stands last',
+    steps: [step('web:narrowCarried', { P14_STUDIO: '$studio', P14_ENGINE: e }), step('web:buildThreeNarrow', { P14_STUDIO: '$studio', P14_ACCOUNT: 'stress', STAND_PASS_SECRETS: '$studio', P14_ENGINE: e })],
+  })),
+  ...each((e, k) => ({
+    id: `web-looks-${k}`, lane: 'web', seed: [{ make: 'webSeed' }], why: 'the order views on each engine, the screens without their key and a phone in dark mode',
+    steps: [...(e === 'webkit' ? [{}] : []), { P14_OLD: '1' }, { P14_SCHEME: 'dark' }].map((env) => step('web:ordersViews', { P14_STUDIO: '$studio', ...env, P14_ENGINE: e })),
+  })),
 ];
 
 const APP: Group[] = [
   { id: 'apk-crawl', lane: 'app', seed: APP_PAIR, steps: [step('apk:passCrawl')], why: 'the crawl ends with the sign-out: alone' },
-  { id: 'apk-acts', lane: 'app', seed: APP_PAIR, steps: ['apk:passCard', 'apk:passOwn', 'apk:passAct', 'apk:passLanded'].map((s) => step(s)), why: 'the document state rows, each on orders of its own' },
+  // three groups and not one: each spec makes orders of its own, and together they took 65 to 78 minutes of one machine
+  { id: 'apk-acts', lane: 'app', seed: APP_PAIR, steps: ['apk:passCard', 'apk:passOwn'].map((s) => step(s)), why: 'the document state rows, each on orders of its own' },
+  { id: 'apk-act-wait', lane: 'app', seed: APP_PAIR, steps: [step('apk:passAct')], why: 'the rows of an act that waits' },
+  { id: 'apk-act-landed', lane: 'app', seed: APP_PAIR, steps: [step('apk:passLanded')], why: 'the rows of an act that landed' },
   { id: 'apk-docs', lane: 'app', seed: APP_PAIR, steps: ['r144', 'docs'].map((P14_B5) => step('apk:passDocs', { P14_B5 })), why: 'the documents cases, r144 first as RUN.md names them' },
   {
     id: 'apk-write', lane: 'app', seed: [...APP_PAIR, { make: 'narrowSeed' }], why: 'the write flow on the pair, then with long names on a seeded studio',
@@ -238,9 +256,32 @@ const APP: Group[] = [
   { id: 'af-class2', lane: 'app', seed: [...APP_PAIR, ...appFresh('003t', '003u', SEAT_ALIAS), { make: 'passSeat', as: SEAT_ALIAS }], steps: ['flows:cls:003t:003t', 'flows:cls:003u:003u', `flows:cls5::${SEAT_ALIAS}`].map(appItem), why: 'the other window cases; the last one needs the second seat' },
   // draft-leave cleans the form and adds its own two clients, so it walks the studio of «draft»
   { id: 'af-phone', lane: 'app', seed: [...APP_PAIR, ...appFresh('phoneC', 'phoneE', 'draft', 'bodies')], steps: ['phone:phone-create:phoneC', 'phone:phone-edit:phoneE', 'phone:draft:draft', 'phone:draft-leave:draft', 'bodies:bodies'].map(appItem), why: 'the phone, draft and body checks, on fresh studios' },
+  // the walks of release 1.5 on the APK, as the groups of the web lane above
+  { id: 'apk-new', lane: 'app', seed: APP_PAIR, steps: ['wizard', 'card', 'return'].map((P15_PART) => step('apk:newRows', { P15_PART })), why: 'the client wizard, the card and the client made from an order' },
+  { id: 'apk-new2', lane: 'app', seed: APP_PAIR, steps: ['ticks', 'devices', 'papers', 'deleted'].map((P15_PART) => step('apk:newRowsMore', { P15_PART })), why: 'offline ticks with a kill, two devices, a hand-over without papers, a deleted client' },
+  { id: 'apk-new3', lane: 'app', seed: APP_PAIR, steps: [...['this', 'jump', 'owed'].map((P15_PART) => step('apk:newRowsOwed', { P15_PART })), step('apk:oldScreens')], why: 'the other new rows, then the order screens without their key' },
+  { id: 'apk-text', lane: 'app', seed: APP_PAIR, steps: [step('apk:buildFourText')], why: 'the texts of the client screens under a finger' },
+  { id: 'apk-taps', lane: 'app', seed: APP_PAIR, steps: ['save', 'doors'].map((P16_PART) => step('apk:buildThreeTaps', { P16_PART })), why: 'a double tap on «Сохранить» and on the doors that open a window' },
+  ...['doors', 'inside'].map((P16_PART) => ({ id: `apk-${P16_PART}`, lane: 'app' as const, seed: APP_PAIR, steps: [step('apk:buildFourLayers', { P16_PART })], why: 'every sheet and window under a double tap, a hold and a swipe' })),
+  { id: 'apk-carried', lane: 'app', seed: [...APP_PAIR, { make: 'narrowSeed' }], why: 'the narrow rows of 1.5 on the studio with long names; the one that writes into it stands last', steps: [step('apk:narrowCarried', { P14_STUDIO: '$studio' }), step('apk:buildThreeNarrow', { P14_STUDIO: '$studio', P14_ACCOUNT: 'stress', STAND_PASS_SECRETS: '$studio' })] },
+  { id: 'apk-clock', lane: 'app', seed: APP_PAIR, steps: [step('apk:lastClock'), appItem('new:static')], why: 'the clock of the phone moved between two words of a checklist item; then the look into the APK itself, which needs no state' },
+  { id: 'apk-first', lane: 'app', seed: APP_PAIR, steps: [step('apk:signInFresh')], why: 'ten first sign-ins on a cleared app: alone' },
 ];
 
 export const GROUPS: readonly Group[] = [...WEB, ...APP];
+
+/**
+ * The groups walked at the walk's own width alone (CPO 26.12, kit-one-width-one-signin-2612). They judge what is said and kept: papers and
+ * their queue, two tabs of a device, a moved clock, first sign-ins. None of their checks looks at where a thing stands, and three widths were the same
+ * answer three times, a third of the whole set. The layout of these screens is walked at 320 and 412 by the crawls, the carried
+ * narrow rows and the layers. A group that is not named here is walked at every width.
+ */
+export const ONE_WIDTH: readonly string[] = [
+  'web-acts-c', 'web-acts-w', 'web-docs-c', 'web-docs-w', 'web-tabs-c', 'web-tabs-w', 'wf-early-c', 'wf-early-w', 'wf-early2-c', 'wf-early2-w',
+  'wf-state', 'wf-state2', 'web-clock-c', 'web-clock-w', 'apk-act-wait', 'apk-act-landed', 'apk-docs', 'apk-first', 'apk-clock', 'af-r148',
+];
+/** The widths a full run walks this group at, out of the widths of the kit (0 = the walk's own). */
+export const widthsOf = (id: string, all: readonly number[]): number[] => (ONE_WIDTH.includes(id) ? all.filter((w) => w === 0) : [...all]);
 
 /** What stands in no group: a switch value (with the engine, when only one engine is meant) and why a GitHub machine cannot walk it. */
 export const NOT_IN_CLOUD: readonly { shard: string; env: Record<string, string>; reason: string }[] = [
@@ -251,5 +292,4 @@ export const NOT_IN_CLOUD: readonly { shard: string; env: Record<string, string>
   { shard: 'apk-full:passFlows', env: { P13_PHASE: 'a2' }, reason: 'the second try by hand of a contract phase a left unsigned; phase a of a group signs it' },
   { shard: 'web-full:passNew', env: { P14_NEW: 'offphoto', P14_ENGINE: 'webkit' }, reason: 'the walk opens Chromium whatever the engine is (a fake camera): Playwright WebKit has no camera to take the photo with' },
   { shard: 'web:states', env: { P14_MODE: 'same' }, reason: 'compares two builds of the app served locally (P14_URL_A, P14_URL_B): the runner holds the kit only, not the source of the app' },
-  { shard: 'apk-full:passNew', env: { P14_NEW: 'static' }, reason: 'reads the APK with the tar.exe of Windows (SystemRoot), which a GitHub Linux machine with an emulator does not have' },
 ];

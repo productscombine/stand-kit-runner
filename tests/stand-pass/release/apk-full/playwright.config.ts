@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import '../kitFetch.ts';
 import { requireConfigStand } from '../../standEnvGuard.ts';
 // pass-1-4-b7-full-apk: specs drive the APK's WebView over CDP (android.ts); one worker, one file at a time (SPEC=<file>).
 requireConfigStand('file');
