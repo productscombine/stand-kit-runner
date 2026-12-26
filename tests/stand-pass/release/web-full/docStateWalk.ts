@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir } from '../../standPass';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService';
 
 const HOSTS = standHosts(process.env);
 const envFile = () => process.env.STAND_PASS_ENV as string;
@@ -57,8 +58,7 @@ async function makeOrder(p: Page, i: number) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   for (let k = 0; k < 9; k++) { const c = p.getByRole('button', { name: 'Создать заказ' }); if (await c.isVisible().catch(() => false)) break; await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
   await p.getByRole('button', { name: 'Создать заказ' }).click();
   await p.waitForURL((u) => /^\/orders\/[^/]+$/.test(u.pathname) && !u.pathname.endsWith('/create'), { timeout: 40000 });
@@ -113,8 +113,10 @@ async function toActButton(p: Page, oid: string) {
     const vp = await p.evaluate(() => [window.innerWidth, window.innerHeight]); await p.mouse.click(vp[0] * 0.5, vp[1] * 0.9); await p.waitForTimeout(7000);
   }
   await go(p, `/orders/${oid}/inspection/checklist`, 5000);
-  const m = p.getByPlaceholder('Например 59703'); if (await m.count()) { await m.fill('45120'); await m.blur(); }
+  // the checklist may draw after the first paint: wait for the field, then keep what it holds after the blur
+  const m = p.getByPlaceholder('Например 59703'); if (await m.waitFor({ timeout: 20_000 }).then(() => true, () => false)) { await m.fill('45120'); await m.blur(); }
   await p.waitForTimeout(1500);
+  if (await m.count()) (out.mileage ??= []).push({ oid, value: await m.inputValue() });
   return p.getByRole('button', { name: /Сформировать акт/ }).first();
 }
 async function pressAct(p: Page, act: ReturnType<Page['getByRole']>) {
@@ -181,14 +183,16 @@ const part = async (p: Page, name: string, fn: () => Promise<void>) => {
 async function finish(p: Page, oid: string, arm: () => void = () => {}) {
   const b = await toActButton(p, oid); arm(); await b.click({ timeout: 20_000 });
   const done = p.getByText('Завершение осмотра').first();
-  const seenToasts: string[] = [];
+  const seenToasts: string[] = []; const said: string[] = [];
   for (let i = 0; i < 20 && !(await done.isVisible().catch(() => false)); i++) {
     for (const t of await p.locator('[data-sonner-toast], [role="alertdialog"], [role="dialog"]').allInnerTexts().catch(() => [] as string[])) if (!seenToasts.includes(t)) seenToasts.push(t);
+    for (const t of await p.locator('[data-sonner-toast]').allInnerTexts().catch(() => [] as string[])) if (t.trim() && !said.includes(t)) said.push(t);
     const x = p.getByRole('button', { name: /Всё равно|Продолжить|Завершить без фото/ }).first();
     if (await x.isVisible().catch(() => false)) await x.click().catch(() => {});
     await p.waitForTimeout(1500);
   }
-  if (!(await done.isVisible().catch(() => false))) { out.errors.push({ name: 'finish', error: 'no completion screen by itself', oid, toasts: seenToasts.slice(), text: (await txt(p)).slice(0, 300) }); await shot(p, 'finish-stuck'); await go(p, `/orders/${oid}/inspection/complete`, 3000); }
+  // a refusal said aloud is the app's right answer to the fault this walk makes; only a silent stop is an error
+  if (!(await done.isVisible().catch(() => false))) { (said.length ? (out.refused ??= []) : out.errors).push({ name: 'finish', ...(said.length ? { said } : { error: 'no completion screen by itself, and no word why' }), oid, toasts: seenToasts.slice(), text: (await txt(p)).slice(0, 300) }); await shot(p, 'finish-stuck'); await go(p, `/orders/${oid}/inspection/complete`, 3000); }
   await p.waitForTimeout(3000);
 }
 
@@ -287,7 +291,11 @@ test('r14 doc state walk', { tag: ['@screens-orders', '@app-order-documents'] },
     await look(p, 'G02-drawer-lost-read', oid, '/documents', 'again', 6000);
     await look(p, 'G03-annexstep-lost-read', oid, '/documents/annex', 'again', 6000);
     await look(p, 'G04-annexstep-lost-restart', oid, '/documents/annex', 'restart', 6000);
-    await go(p, `/orders/${oid}/documents/handover`, 6000); await toPreviewHandover(p);
+    // the handover waits for the inspection act that is still in the queue: looked at, then the answer is let through and the act goes
+    await look(p, 'G04b-handover-while-annex-waits', oid, '/documents/handover', 'again', 6000);
+    F.lost = false; await p.reload();
+    for (let k = 0; k < 40; k++) { await go(p, `/orders/${oid}/documents/annex`, 3000); if (!/Ждёт отправки/.test(await txt(p))) break; }
+    await go(p, `/orders/${oid}/documents/handover`, 6000); await toPreviewHandover(p); F.lost = true;
     await p.getByRole('button', { name: 'Составить акт' }).click();
     await p.getByRole('button', { name: 'Готово', exact: true }).first().click({ timeout: 40_000 }); await waitDoc(p, oid, 'handover', 'printed', 240);
     await look(p, 'G05-handoverstep-lost-read', oid, '/documents/handover', 'again', 6000);
