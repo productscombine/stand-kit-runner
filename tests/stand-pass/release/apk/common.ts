@@ -30,6 +30,7 @@ export const shot = (p: Page, n: string) => p.screenshot({ path: path.join(DIR, 
 export const J = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64');
 
 // ---- server reads (node side, never held by the faults of the page) ----
+export const envOfStand = (): Record<string, string> => envFile();
 const envFile = (): Record<string, string> => Object.fromEntries(fs.readFileSync(process.env.STAND_PASS_ENV || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.env.local'), 'utf8').split(/\r?\n/).filter((l) => /^STAGING_SUPABASE_(URL|ANON_KEY)=/.test(l)).map((l) => [l.split('=')[0], l.slice(l.indexOf('=') + 1).replace(/^["']|["']$/g, '')]));
 export const api = { H: {} as Record<string, string>, userId: '' };
 export async function auth() {

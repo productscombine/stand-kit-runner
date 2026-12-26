@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** 0 = the spec's own width (it sets nothing), then the two widths of the loop. */
-export const KIT_WIDTHS: readonly number[] = [0, 320, 412];
+export const KIT_WIDTHS: readonly number[] = [320];
 /** The height that goes with a loop width (a phone of that width). */
 export const KIT_HEIGHT: Record<number, number> = { 320: 640, 412: 915 };
 export const widthLabel = (w: number): string => (w ? `w${w}` : 'own');

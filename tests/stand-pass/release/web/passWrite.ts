@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
+import { dropOwnOrder } from '../../shellWalk';
 import { fileURLToPath } from 'node:url';
 import { outDir } from '../../standPass.ts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
@@ -162,6 +163,17 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
   if (PHASE === 'b3') {
     const oid = st().oid; const ctr = st().contractor;
     await flow('stages', async () => {
+      // 1.5 (jump-undone-inspection-2212): no role jumps an undone inspection; the tap says so and sends nothing. Then the
+      // inspection is completed by its own screen, and the jump goes on.
+      await go('/orders/' + oid); await p.waitForTimeout(5000);
+      await p.getByRole('button', { name: 'Проверка', exact: true }).click({ timeout: 30000 });
+      const refused = await p.getByText('Сначала проведите осмотр').first().waitFor({ timeout: 8000 }).then(() => true, () => false); await snap('jump-refused');
+      raw.jumpRefused = refused; if (!refused) throw new Error('a jump over an undone inspection said no «Сначала проведите осмотр»');
+      await go('/orders/' + oid + '/inspection/checklist'); await p.waitForTimeout(3000);
+      const km = p.locator('input[inputmode=numeric]').first(); await km.fill('12345'); await km.blur();
+      await p.getByRole('button', { name: 'Сформировать акт' }).click({ timeout: 20000 }); await p.waitForTimeout(3000); await snap('inspection-finish');
+      for (let i = 0; i < 4; i++) { const more = p.getByRole('button', { name: /^(Всё равно завершить|Завершить всё равно|Завершить без фото|Завершить без договора|Продолжить без договора|Без договора|Позже|Подписать позже|Завершить осмотр)$/ }).first(); if (!(await more.isVisible().catch(() => false))) break; await more.click(); await p.waitForTimeout(3000); }
+      await p.waitForTimeout(6000); await snap('inspection-done'); raw.inspectionAfter = p.url().replace(/^https?:\/\/[^/]+/, '');
       await go('/orders/' + oid); await p.waitForTimeout(5000);
       await p.getByRole('button', { name: 'Проверка', exact: true }).click({ timeout: 30000 });
       const line = p.getByTestId('jump-confirm-line'); const asked = await line.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
@@ -191,7 +203,7 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
       return 'payNow pressed for ' + ctr + '; screen after: ' + t.slice(0, 200);
     });
   }
-  if (PHASE === 'c') {
+  if (PHASE === 'c') try {
     const SVC = process.env.P14_SVC; // «Мойка двигателя» of the pair: what web-full/seedPair.ts prints
     const priceInput = () => p.locator('div:has(> label:text-is("Цена"))').locator('input').first();
     if (!SVC) { raw.flows.push({ flow: 'catalog-edit', result: 'COULD-NOT-CHECK', note: 'no P14_SVC' }); save(); console.log('FLOW catalog-edit COULD-NOT-CHECK no P14_SVC'); }
@@ -236,6 +248,9 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
       const t = await txt(p); await snap('visit-arrived');
       return 'visit opened from the client card, status «Пришёл» pressed; screen: ' + t.slice(0, 220);
     });
+  } finally {
+    // the order of the chain a -> b2 -> b3 -> c is dropped here. A handed-over order has no «Удалить заказ» (dropped false): it stays on the throwaway studio.
+    const oid = st().oid; if (oid) { raw.dropped = { oid, gone: await dropOwnOrder({ p } as any, oid).catch(() => false) }; save(); console.log('DROPPED', JSON.stringify(raw.dropped)); }
   }
   if (PHASE === 't') {
     await flow('seat2-screens', async () => {

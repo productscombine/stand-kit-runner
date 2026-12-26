@@ -136,6 +136,20 @@ export function sharedClosedOrder(walk: string): string {
   return s.oid;
 }
 
+/** The shared client WITH a visit planned for tomorrow: only the seed plans it, so a walk that opens the visit names its need here. */
+export function sharedVisit(walk: string): string | null {
+  const s = sharedState();
+  noteShared(walk, 'client', s.client);
+  return typeof s.client === 'string' ? s.client : null;
+}
+
+/** The shared client that seat 2 may see too (the seed gives seat 2 a stage of its order): a walk of seat 2's own list. */
+export function sharedSeatClient(walk: string): string | null {
+  const s = sharedState();
+  noteShared(walk, 'client', s.client);
+  return typeof s.client === 'string' ? s.client : null;
+}
+
 /** The client name p77 a (or the shard's seed) gave the shared order, or null (an older state file). */
 export function sharedClient(walk = 'walk'): string | null {
   const c = sharedState().client;

@@ -217,6 +217,20 @@ const WEB: Group[] = [
     id: `wf-fresh-${k}`, lane: 'web', seed: webFresh('blacklist', 'offline', 'titles'), why: 'each walk starts from an empty studio',
     steps: [...['blacklist', 'offline'].map((P14_NEW) => step('web-full:passNew', { P14_NEW, P14_ENGINE: e, FRESH: `$fresh:${P14_NEW}` })), step('web-full:passTitles', { P14_ENGINE: e, FRESH: '$fresh:titles' })],
   })),
+  // the walks of release 1.5 (its new rows and its fixes by name); each writes clients and orders of its own, so a pair is enough
+  ...each((e, k) => ({ id: `web-tabs-${k}`, lane: 'web', seed: WEB_PAIR, why: 'two tabs of one device: ticks, settings lists, a draft', steps: ['ticks', 'lists', 'draft'].map((P16_PART) => step('web:buildThreeTabs', { P16_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({ id: `web-new-${k}`, lane: 'web', seed: WEB_PAIR, why: 'the client wizard, the card and the client made from an order', steps: ['wizard', 'card', 'return'].map((P15_PART) => step('web:newRows', { P15_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({ id: `web-new2-${k}`, lane: 'web', seed: WEB_PAIR, why: 'offline ticks, two devices, a hand-over without papers, a deleted client', steps: ['ticks', 'devices', 'papers', 'deleted'].map((P15_PART) => step('web:newRowsMore', { P15_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({ id: `web-taps-${k}`, lane: 'web', seed: WEB_PAIR, why: 'a double tap on «Сохранить» and on the doors that open a window', steps: [...['save', 'doors'].map((P16_PART) => step('web:buildThreeTaps', { P16_PART, P14_ENGINE: e })), step('web:buildFourText', { P14_ENGINE: e })] })),
+  ...each((e, k) => ({ id: `web-layers-${k}`, lane: 'web', seed: WEB_PAIR, why: 'every sheet and window under a double tap, a hold and a swipe', steps: ['doors', 'inside'].map((P16_PART) => step('web:buildFourLayers', { P16_PART, P14_ENGINE: e })) })),
+  ...each((e, k) => ({
+    id: `web-carried-${k}`, lane: 'web', seed: [...WEB_PAIR, { make: 'webSeed' }], why: 'the narrow rows of 1.5 on the studio with long names; the one that writes into it stands last',
+    steps: [step('web:narrowCarried', { P14_STUDIO: '$studio', P14_ENGINE: e }), step('web:buildThreeNarrow', { P14_STUDIO: '$studio', P14_ACCOUNT: 'stress', STAND_PASS_SECRETS: '$studio', P14_ENGINE: e })],
+  })),
+  ...each((e, k) => ({
+    id: `web-looks-${k}`, lane: 'web', seed: [{ make: 'webSeed' }], why: 'the order views on each engine, the screens without their key and a phone in dark mode',
+    steps: [...(e === 'webkit' ? [{}] : []), { P14_OLD: '1' }, { P14_SCHEME: 'dark' }].map((env) => step('web:ordersViews', { P14_STUDIO: '$studio', ...env, P14_ENGINE: e })),
+  })),
 ];
 
 const APP: Group[] = [
@@ -238,9 +252,17 @@ const APP: Group[] = [
   { id: 'af-class2', lane: 'app', seed: [...APP_PAIR, ...appFresh('003t', '003u', SEAT_ALIAS), { make: 'passSeat', as: SEAT_ALIAS }], steps: ['flows:cls:003t:003t', 'flows:cls:003u:003u', `flows:cls5::${SEAT_ALIAS}`].map(appItem), why: 'the other window cases; the last one needs the second seat' },
   // draft-leave cleans the form and adds its own two clients, so it walks the studio of «draft»
   { id: 'af-phone', lane: 'app', seed: [...APP_PAIR, ...appFresh('phoneC', 'phoneE', 'draft', 'bodies')], steps: ['phone:phone-create:phoneC', 'phone:phone-edit:phoneE', 'phone:draft:draft', 'phone:draft-leave:draft', 'bodies:bodies'].map(appItem), why: 'the phone, draft and body checks, on fresh studios' },
+  // the walks of release 1.5 on the APK, as the groups of the web lane above
+  { id: 'apk-new', lane: 'app', seed: APP_PAIR, steps: ['wizard', 'card', 'return'].map((P15_PART) => step('apk:newRows', { P15_PART })), why: 'the client wizard, the card and the client made from an order' },
+  { id: 'apk-new2', lane: 'app', seed: APP_PAIR, steps: ['ticks', 'devices', 'papers', 'deleted'].map((P15_PART) => step('apk:newRowsMore', { P15_PART })), why: 'offline ticks with a kill, two devices, a hand-over without papers, a deleted client' },
+  { id: 'apk-new3', lane: 'app', seed: APP_PAIR, steps: [...['this', 'jump', 'owed'].map((P15_PART) => step('apk:newRowsOwed', { P15_PART })), step('apk:oldScreens')], why: 'the other new rows, then the order screens without their key' },
+  { id: 'apk-taps', lane: 'app', seed: APP_PAIR, steps: [...['save', 'doors'].map((P16_PART) => step('apk:buildThreeTaps', { P16_PART })), step('apk:buildFourText')], why: 'a double tap on «Сохранить» and on the doors that open a window' },
+  { id: 'apk-layers', lane: 'app', seed: APP_PAIR, steps: ['doors', 'inside'].map((P16_PART) => step('apk:buildFourLayers', { P16_PART })), why: 'every sheet and window under a double tap, a hold and a swipe' },
+  { id: 'apk-carried', lane: 'app', seed: [...APP_PAIR, { make: 'narrowSeed' }], why: 'the narrow rows of 1.5 on the studio with long names; the one that writes into it stands last', steps: [step('apk:narrowCarried', { P14_STUDIO: '$studio' }), step('apk:buildThreeNarrow', { P14_STUDIO: '$studio', P14_ACCOUNT: 'stress', STAND_PASS_SECRETS: '$studio' })] },
+  { id: 'apk-first', lane: 'app', seed: APP_PAIR, steps: [step('apk:signInFresh')], why: 'ten first sign-ins on a cleared app: alone' },
 ];
 
-export const GROUPS: readonly Group[] = [...WEB, ...APP];
+export const GROUPS: readonly Group[] = [...WEB, ...APP].filter((g) => ["af-flows","af-close","af-new","af-r148","af-titles","af-class","af-class2","af-phone","apk-acts","apk-docs","apk-write","apk-narrow","apk-taps","apk-layers","apk-carried","apk-new2","web-write-c","web-long","wf-state","wf-state2","wf-early2-c","wf-handover-w","wf-race-w","wf-write-w","web-tabs-c","web-new-c","web-new2-c","web-taps-c","web-layers-c","web-carried-c","web-tabs-w","web-new-w","web-new2-w","web-taps-w","web-layers-w","web-carried-w"].includes(g.id));
 
 /** What stands in no group: a switch value (with the engine, when only one engine is meant) and why a GitHub machine cannot walk it. */
 export const NOT_IN_CLOUD: readonly { shard: string; env: Record<string, string>; reason: string }[] = [

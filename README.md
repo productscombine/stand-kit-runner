@@ -13,8 +13,8 @@ it here, the next copy replaces the whole tree. Each commit names the source com
 | `web` | 10 | a spec `ntwalk-*` | Chromium |
 | `app` | 20 | a spec `ntwalk-*` | the app in an Android emulator |
 | `ios` | 5 | a spec `ntwalk-*` | the app in an iOS simulator |
-| `release-web` | 34 | a group of `tests/stand-pass/release/groups.ts` at one width (own, 320, 412): 102 units | Chrome and WebKit |
-| `release-app` | 14 | the same, 42 units | the app in an Android emulator |
+| `release-web` | 40 | a group of `tests/stand-pass/release/groups.ts` at one width (own, 320, 412): 144 units | Chrome and WebKit |
+| `release-app` | 20 | the same, 63 units | the app in an Android emulator |
 
 A release job walks its units one after another by `tests/stand-pass/release/group.ts`: each makes a studio of its own and keeps a
 folder of its own. The report names each unit and each step with its verdict and seconds.

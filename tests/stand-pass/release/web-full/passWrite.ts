@@ -153,6 +153,16 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
     const oid = st().oid; const ctr = st().contractor;
     await flow('stages', async () => {
       await go('/orders/' + oid); await p.waitForTimeout(5000);
+      // 1.5 (jump-undone-inspection-2212): nobody jumps over an undone inspection, so it is finished first («Сформировать акт»).
+      if (await p.getByRole('button', { name: /Перейти к осмотру/ }).first().isVisible().catch(() => false)) {
+        await go(`/orders/${oid}/inspection/checklist`); await p.waitForTimeout(3000);
+        const m = p.getByPlaceholder('Например 59703'); if (await m.count()) { await m.fill('45120'); await m.blur(); await p.waitForTimeout(1500); }
+        await p.getByRole('button', { name: /Сформировать акт/ }).first().click({ timeout: 20000 });
+        const done = p.getByText('Завершение осмотра').first();
+        for (let i = 0; i < 20 && !(await done.isVisible().catch(() => false)); i++) { const x = p.getByRole('button', { name: /Всё равно|Продолжить|Завершить без фото/ }).first(); if (await x.isVisible().catch(() => false)) await x.click().catch(() => {}); await p.waitForTimeout(1500); }
+        await done.waitFor({ timeout: 10000 }); await snap('inspection-done'); await p.waitForTimeout(5000);
+        await go('/orders/' + oid); await p.waitForTimeout(5000);
+      }
       await p.getByRole('button', { name: 'Проверка', exact: true }).click({ timeout: 30000 });
       const line = p.getByTestId('jump-confirm-line'); const asked = await line.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
       if (asked) { await p.getByRole('dialog').getByRole('button', { name: /^(Закрыть и начать|Начать)$/ }).click(); await line.waitFor({ state: 'hidden', timeout: 10000 }); }
@@ -176,7 +186,9 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
     });
     await flow('payout', async () => {
       await p.getByRole('button').filter({ hasText: ctr }).filter({ hasText: /1\s?500\s?₽/ }).first().click({ timeout: 20000 });
-      const pay = p.getByRole('button', { name: /Выплатить сотруднику/ }); await pay.waitFor({ timeout: 15000 }); await pay.click();
+      const pay = p.getByRole('button', { name: /Выплатить сотруднику/ }); await pay.waitFor({ timeout: 15000 });
+      await p.waitForTimeout(600); // 1.5 b3: a layer refuses a press at the opening tap's place in its first 350 ms (ui/justOpened.ts)
+      await pay.click();
       await pay.waitFor({ state: 'hidden', timeout: 25000 }); await p.waitForTimeout(4000); const t = await txt(p); await snap('paid');
       return 'payNow pressed for ' + ctr + '; screen after: ' + t.slice(0, 200);
     });

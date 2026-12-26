@@ -23,6 +23,8 @@ export const SHARED_READERS: Readonly<Record<string, readonly string[]>> = Objec
   sharedOpenOrder: ['oid', 'closedBy'],
   sharedClosedOrder: ['oid', 'closedBy'],
   sharedClient: ['client'],
+  sharedVisit: ['client'],
+  sharedSeatClient: ['client'],
 });
 const READ_RE = new RegExp(`\\b(${Object.keys(SHARED_READERS).join('|')})\\(`, 'g');
 
@@ -32,22 +34,28 @@ export const sharedReadersOf = (text: string): string[] => [...new Set([...Strin
 /** Pure: the fields of the shared state a spec's code reads (through the readers of standPass.ts). */
 export const sharedFieldsOf = (text: string): string[] => [...new Set(sharedReadersOf(text).flatMap((r) => SHARED_READERS[r]))];
 
-export type SeedPlan = { seed: boolean; why: string; readers: string[]; close: boolean };
+export type SeedPlan = { seed: boolean; why: string; readers: string[]; close: boolean; visit: boolean; seat2: boolean };
 
 /**
- * Pure: does a shard need the seed? Only when a spec of it reads the shared state and the shard holds no p77 a (p77 a makes
- * the order itself; a seed beside it would be a second order). `close`: every reader wants the order closed (the handover
+ * Pure: does a shard need the seed? Only when a spec of it reads the shared state BEFORE p77 a runs (p77 a makes the order
+ * itself and then writes the state anew). A shard is ONE playwright command, and playwright runs the files it is named in the order
+ * of their PATHS whatever order they are given in: so «before» is by name here, never the place in `specs` (WALK_ORDER).
+ * `visit` / `seat2`: a reader needs the client's planned visit, or a client seat 2 may see. `close`: every reader wants the order closed (the handover
  * act after p77 b3) and none wants it open, so the seed closes it; with both kinds the order stays open, as p77 a leaves it.
  */
 export function seedPlan(specs: string[], readSpec: (spec: string) => string, env: Record<string, string | undefined> = {}): SeedPlan {
   const names = specs.map((s) => path.basename(s));
   const reads = new Map(names.filter((s) => s !== P77_SPEC).map((s) => [s, sharedReadersOf(readSpec(s))] as const).filter(([, r]) => r.length));
   const readers = [...reads.keys()];
-  if (!readers.length) return { seed: false, why: 'no spec of the shard reads the shared state', readers, close: false };
-  if (names.includes(P77_SPEC) && (env.P72_PHASE || 'a') === 'a') return { seed: false, why: 'the shard holds p77 a, which makes the shared order itself', readers, close: false };
-  const all = [...reads.values()].flat();
+  const none = { seed: false, readers, close: false, visit: false, seat2: false };
+  if (!readers.length) return { ...none, why: 'no spec of the shard reads the shared state' };
+  const p77 = (env.P72_PHASE || 'a') === 'a' && names.includes(P77_SPEC);
+  const early = p77 ? readers.filter((s) => s < P77_SPEC) : readers;
+  if (!early.length) return { ...none, why: 'the shard holds p77 a, which makes the shared order itself' };
+  const all = early.flatMap((s) => reads.get(s)!);
   const close = all.includes('sharedClosedOrder') && !all.includes('sharedOpenOrder');
-  return { seed: true, why: `${readers.length} spec(s) read the shared state and the shard holds no p77 a`, readers, close };
+  const why = p77 ? `${early.length} spec(s) read the shared state before p77 a makes it` : `${readers.length} spec(s) read the shared state and the shard holds no p77 a`;
+  return { seed: true, why, readers: early, close, visit: all.includes('sharedVisit'), seat2: all.includes('sharedSeatClient') };
 }
 
 /** Pure: the suffix p77 a takes (the last 6 digits of the clock), so the seeded names look like p77 a's. */
@@ -95,10 +103,13 @@ export async function seedShard(o: {
     report = { ...plan, dry: true, state: seedState(sfx, `dry-seed-${sfx}`, plan.close ? 'seed' : null) };
   } else {
     if (!o.api) throw new Error('seed: no stand API given for a shard that needs the seed');
-    const account = withStandPassword(JSON.parse(fs.readFileSync(path.join(o.accountsDir, 'ntowner2.json'), 'utf8')), o.env as NodeJS.ProcessEnv | undefined);
-    const stand = await seedOnStand(await o.api(), account, sfx, { close: plan.close }).catch((err) => {
+    const login = (name: string) => withStandPassword(JSON.parse(fs.readFileSync(path.join(o.accountsDir, `${name}.json`), 'utf8')), o.env as NodeJS.ProcessEnv | undefined);
+    const account = login('ntowner2');
+    const seat2 = plan.seat2 ? login('seat2-cred') : undefined;
+    const stand = await seedOnStand(await o.api(), account, sfx, { close: plan.close, visit: plan.visit, seat2 }).catch((err) => {
       // the runner prints this reason: on the new stand the address is one of the logins ledger's
-      throw standOnVm(o.env as NodeJS.ProcessEnv | undefined) ? new Error(hidden(err, [[account.email, 'the owner'], [account.password, '(password)']])) : err;
+      const names = [[account.email, 'the owner'], [account.password, '(password)'], ...(seat2 ? [[seat2.email, 'seat 2'], [seat2.password, '(password)']] : [])] as [string, string][];
+      throw standOnVm(o.env as NodeJS.ProcessEnv | undefined) ? new Error(hidden(err, names)) : err;
     });
     report = { ...plan, state: seedState(sfx, stand.oid, stand.closed ? 'seed' : null), stand };
   }
@@ -138,11 +149,12 @@ async function signWithDocPage(api: StandApi, token: string, studioId: string, c
 
 export async function seedOnStand(
   api: StandApi, account: { email: string; password: string; studioId?: string }, sfx: string,
-  { close = false, sign = signWithDocPage }: { close?: boolean; sign?: typeof signWithDocPage } = {},
+  { close = false, visit = false, seat2, sign = signWithDocPage }: { close?: boolean; visit?: boolean; seat2?: { email: string; password: string }; sign?: typeof signWithDocPage } = {},
 ) {
   const { buildOrder, pushOrder, pullLib } = await import('../../scripts/stand-fill/orders.mjs');
   const { loadAppCore } = await import('../../scripts/stand-fill/appCore.mjs');
-  const { orderDates } = await import('../../scripts/stand-fill/standDates.mjs');
+  const { orderDates, visitAt } = await import('../../scripts/stand-fill/standDates.mjs');
+  const { fakeVin } = await import('../../scripts/stand-fill/docs.mjs');
   const { seatOf } = await import('../../scripts/stand-fill/studioSeat.mjs');
   const F = await import('../../scripts/stand-fill/flow.mjs');
   const people = seedPeople(sfx);
@@ -160,8 +172,8 @@ export async function seedOnStand(
   const settings = (await api.call(token, studioId, 'GET', '/api/v1/settings'))?.settings;
 
   const now = new Date().toISOString();
-  // no car class: p77 a's client form leaves it unset
-  const car = { id: randomUUID(), ...people.car };
+  // no car class: p77 a's client form leaves it unset. A VIN: the app prints no contract without it (p77 a types a frame number instead)
+  const car = { id: randomUUID(), ...people.car, vin: fakeVin(Number(sfx)) };
   const client = { id: randomUUID(), studioId, ...people.client, cars: [car], createdByEmployeeId: seat.employeeId, createdAt: now, updatedAt: now };
   const pushed = await api.call(token, studioId, 'POST', '/api/v1/sync/push-batch', { items: [{ entityType: 'client', entity: client, opId: randomUUID(), baseVersion: -1 }] });
   const bad = (pushed?.results ?? []).filter((r: any) => r.status !== 'applied');
@@ -184,6 +196,29 @@ export async function seedOnStand(
     await api.call(token, studioId, 'POST', '/api/v1/stage/assign', {
       orderId: oid, opId: op(), assignments: work.map((s: any) => ({ stageInstanceId: s.id, employeeId: contractorId, contractorAmountKopecks: kopecks })),
     });
+  }
+
+  // seat 2 sees only the clients of its own orders: it gets the first stage that is not the contractor's, and its own pull proves it
+  if (seat2) {
+    const seatToken = await api.signIn(seat2.email, seat2.password);
+    const seat2Id = seatOf(await api.call(seatToken, undefined, 'GET', '/api/v1/studio/me'), studioId).employeeId;
+    const own = built.stages.find((s: any) => s.type !== 'work') ?? built.stages[0];
+    await api.call(token, studioId, 'POST', '/api/v1/stage/assign', { orderId: oid, opId: op(), assignments: [{ stageInstanceId: own.id, employeeId: seat2Id }] });
+    const seen = (await api.call(seatToken, studioId, 'POST', '/api/v1/sync/pull', { entities: ['clients'] }))?.clients ?? [];
+    if (!seen.some((c: any) => (c.data ?? c).id === client.id)) throw new Error(`seed: seat 2 does not see the client of its own order (${seen.length} client(s) in its pull)`);
+  }
+
+  if (visit) {
+    const booking = {
+      id: randomUUID(), studioId, clientId: client.id, clientSnapshot: { fullName: people.client.lastName, phone: people.client.phone },
+      carId: car.id, carSnapshot: { brand: car.brand, model: car.model, licensePlate: car.licensePlate, year: car.year },
+      plannedAt: visitAt(kit, seat.timezone, ['planned', 1, 12]), durationMin: 60, status: 'planned', statusChangedAt: now,
+      services: [{ serviceId: service.id, name: service.name, price: service.defaultPrice ?? 0, durationMin: 60 }], serviceHint: service.name,
+      createdByEmployeeId: seat.employeeId, createdAt: now, updatedAt: now,
+    };
+    const res = await api.call(token, studioId, 'POST', '/api/v1/sync/push-batch', { items: [{ entityType: 'booking', entity: booking, opId: randomUUID(), baseVersion: -1 }] });
+    const refused = (res?.results ?? []).filter((r: any) => r.status !== 'applied');
+    if (refused.length || !(res?.results ?? []).length) throw new Error(`seed: the visit push was refused: ${JSON.stringify(refused).slice(0, 300)}`);
   }
 
   let contract = 'signed';
