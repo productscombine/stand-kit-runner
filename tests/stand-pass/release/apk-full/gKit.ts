@@ -10,6 +10,7 @@ import { openWebView, signInNative, dismissNotices, adb } from './android';
 import { outDir } from '../../standPass';
 import { account } from '../accounts.ts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService.ts';
 
 export const HOSTS = standHosts(process.env);
 export const W = `${HOSTS.api}/api/v1`;
@@ -142,8 +143,7 @@ export async function makeOrder(p: Page, o: { noWait?: boolean } = {}) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }).catch(async () => { await p.getByRole('button', { name: 'Далее' }).click(); await s.waitFor({ timeout: 30000 }); }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   let picked = false;
   for (let k = 0; k < 9; k++) {
     const nw = p.getByText('Не готов ждать', { exact: true }).first();
