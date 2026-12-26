@@ -13,7 +13,7 @@ test('sh-stu-red-an web', async ({ app: p }) => {
     await w.ok('«Сводка» on view', await shown(p, 'Сводка', 20_000));
     await w.shot('summary');
     await back(p);
-    const back = await landedOn(p, (x) => x !== '/analytics', 3000);
-    await w.ok('back does not return to /analytics', back !== '/analytics', back);
+    const after = await landedOn(p, (x) => x !== '/analytics', 3000);
+    await w.ok('back does not return to /analytics', after !== '/analytics', after);
   }, BASIS_P12);
 });
