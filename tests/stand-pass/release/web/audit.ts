@@ -42,7 +42,8 @@ export const AUDIT = () => {
   }
 
   // text
-  const texts: { el: Element; node: Node; text: string; q: R; layer: Element }[] = [];
+  // near: how much two lines of this text that stand one under the other share by themselves (the signs' box is taller than the line)
+  const texts: { el: Element; node: Node; text: string; q: R; layer: Element; near: number }[] = [];
   const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     const s = (n.textContent || ''); const el = n.parentElement!; if (!s.trim() || !el || ['SCRIPT', 'STYLE', 'OPTION', 'TEXTAREA', 'NOSCRIPT'].includes(el.tagName) || !shown(el)) continue;
@@ -57,21 +58,28 @@ export const AUDIT = () => {
       if (k.cut > 1.5) add(k.how === 'ellipsis' ? 'ellipsis' : 'clipped-x', short(s), k.cut, '', q.t);
       if (k.cutY > 3.5) add(k.how === 'clamp' ? 'clamp' : 'clipped-y', short(s), k.cutY, '', q.t);
       if (!k.hscroll && (q.r > vw + 1 || q.l < -1) && k.cut <= 1.5) add('offscreen', short(s), Math.max(q.r - vw, -q.l), '', q.t);
-      texts.push({ el, node: n, text: short(s), q: k.c, layer: layer(el) });
+      texts.push({ el, node: n, text: short(s), q: k.c, layer: layer(el), near: Math.max(0, d.height - (parseFloat(cs(el).lineHeight) || d.height)) });
     }
     if (!seen) continue;
-    // a word broken across two lines (cut mid-word); a break after a hyphen or slash is normal
+    // a word broken across two lines (cut mid-word); a break after a hyphen or slash is normal; a word longer than its line (with its
+    // own hyphen) has to break: word-long, told in the log; a word the whole screen would hold, in a column under 70 % of it: the column is narrow, word-narrow, told in the log too (the rule of 1.5)
     const re = /[^\s\-/‐–—.,@_+()«»]{2,}/g; let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const w = document.createRange(); w.setStart(n, m.index); w.setEnd(n, m.index + m[0].length);
       const rs = [...w.getClientRects()].filter((r) => r.width > 1);
-      if (rs.length > 1 && Math.abs(rs[0].top - rs[rs.length - 1].top) > 4) { add('word-broken', m[0], rs[0].width, short(s), rs[0].top, `box ${Math.round(el.getBoundingClientRect().width)} px`); break; }
+      if (rs.length > 1 && Math.abs(rs[0].top - rs[rs.length - 1].top) > 4) {
+        const tail = /[-‐]/.test(s[m.index + m[0].length] ?? '') ? 1 : 0; const all = document.createRange(); all.setStart(n, m.index); all.setEnd(n, m.index + m[0].length + tail);
+        const need = [...all.getClientRects()].reduce((x, r) => x + r.width, 0);
+        let box: Element = el; while (box.parentElement && /^inline/.test(cs(box).display) && !/flex|grid/.test(cs(box).display)) box = box.parentElement;
+        const own = cs(box); const room = box.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight);
+        add(need <= room - 0.5 ? 'word-broken' : need <= vw && box.clientWidth < 0.7 * vw ? 'word-narrow' : 'word-long', m[0], rs[0].width, short(s), rs[0].top, `needs ${Math.round(need)} of ${Math.round(room)} px`); break;
+      }
     }
   }
   for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) {
     const a = texts[i], b = texts[j]; if (a.node === b.node || a.layer !== b.layer) continue;
     const w = Math.min(a.q.r, b.q.r) - Math.max(a.q.l, b.q.l), h = Math.min(a.q.b, b.q.b) - Math.max(a.q.t, b.q.t);
-    if (w > 1.5 && h > 4) add('overlap-text', a.text, w, b.text, a.q.t, `h ${Math.round(h)}`);
+    if (w > 1.5 && h > 4 + Math.max(a.near, b.near)) add('overlap-text', a.text, w, b.text, a.q.t, `h ${Math.round(h)}`);
   }
 
   // controls
