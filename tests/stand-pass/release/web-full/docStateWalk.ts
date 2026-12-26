@@ -113,8 +113,10 @@ async function toActButton(p: Page, oid: string) {
     const vp = await p.evaluate(() => [window.innerWidth, window.innerHeight]); await p.mouse.click(vp[0] * 0.5, vp[1] * 0.9); await p.waitForTimeout(7000);
   }
   await go(p, `/orders/${oid}/inspection/checklist`, 5000);
-  const m = p.getByPlaceholder('Например 59703'); if (await m.count()) { await m.fill('45120'); await m.blur(); }
+  // the checklist may draw after the first paint: wait for the field, then keep what it holds after the blur
+  const m = p.getByPlaceholder('Например 59703'); if (await m.waitFor({ timeout: 20_000 }).then(() => true, () => false)) { await m.fill('45120'); await m.blur(); }
   await p.waitForTimeout(1500);
+  if (await m.count()) (out.mileage ??= []).push({ oid, value: await m.inputValue() });
   return p.getByRole('button', { name: /Сформировать акт/ }).first();
 }
 async function pressAct(p: Page, act: ReturnType<Page['getByRole']>) {

@@ -106,13 +106,15 @@ process.once('beforeExit', () => { if (shared) void shared.then((s) => s.close()
 
 /**
  * What a walk that found the app stuck leaves behind: which database of the device answers, a new one and each of the app's own by
- * name (opened, and one row read; the app's start waits for its own with no bound), and a fresh page for the walks after it.
+ * name (opened, and its rows counted; the app's start waits for its own with no bound). A base gets a minute: one that answers late is
+ * another fault than one that never does.
  */
 export async function storeLook(p: IosPage): Promise<string> {
   const said = await p.evaluate(async () => {
     const bound = (what: string, work: (done: (s: string) => void) => void) => new Promise<string>((ok) => {
-      setTimeout(() => ok(`${what} no answer in 5 s`), 5000);
-      try { work((s) => ok(`${what} ${s}`)); } catch (e) { ok(`${what} threw ${(e as Error).name}`); }
+      const at = Date.now();
+      setTimeout(() => ok(`${what} no answer in 60 s`), 60_000);
+      try { work((s) => { const n = Math.round((Date.now() - at) / 1000); ok(`${what} ${s}${n > 4 ? ` after ${n} s` : ''}`); }); } catch (e) { ok(`${what} threw ${(e as Error).name}`); }
     });
     const look = (name: string) => bound(name, (done) => {
       const r = indexedDB.open(name);
@@ -131,8 +133,26 @@ export async function storeLook(p: IosPage): Promise<string> {
     const names = (s: Storage) => Object.keys(s).sort().join(', ') || 'nothing'; // names alone: a value may be a session
     return `${own ? '' : 'the list of databases does not come; '}${lines.join('; ')}; at ${location.pathname}; localStorage holds ${names(localStorage)}; sessionStorage ${names(sessionStorage)}`;
   }).catch((e) => `could not ask: ${String((e as Error)?.message ?? e).slice(0, 80)}`);
-  await p.reload().catch(() => {});
-  return `IndexedDB: ${said}. The page is loaded anew for the next walk`;
+  return `IndexedDB: ${said}`;
+}
+
+/**
+ * The app stopped and started again, for the walks after a stuck one. The driver keeps a running app over its sessions (noReset), so
+ * a stuck page met every later walk of the shard; loading the page anew did not cure it (26.12, build 4: three reds from one).
+ * Says whether the new start came out of it and what each base then holds: that is the answer a person with a stuck app needs too.
+ */
+export async function relaunch(p: IosPage, driver: Session['driver'], app: string, wait?: Parameters<typeof webviewContext>[1]): Promise<string> {
+  try {
+    await driver.switchContext?.('NATIVE_APP'); // the page of the stopped app is gone, and a command sent into it hangs
+    await driver.executeScript('mobile: terminateApp', [{ bundleId: app }]);
+    await driver.executeScript('mobile: activateApp', [{ bundleId: app }]);
+    await webviewContext(driver, wait);
+    await p.start();
+    const held = await storeLook(p); // before the sign-out, which empties them
+    if (await onLogin(p)) return `a new start of the app opens the login form (${held})`;
+    const o = await signOutIos(p);
+    return `${o.ok ? 'a new start of the app cures it, the account is signed out' : `a new start of the app does not cure it: ${o.note}`} (${held})`;
+  } catch (e) { return `the app could not be started anew: ${String((e as Error)?.message ?? e).slice(0, 120)}`; }
 }
 
 /**
@@ -149,7 +169,13 @@ export async function iosApp({}, use: (p: IosPage) => Promise<void>, info: TestI
   else {
     await webviewContext(s.driver);
     await p.start();
-    if (!(await onLogin(p))) { const o = await signOutIos(p); if (!o.ok) throw new Error(`ios: the session of an earlier walk could not be signed out: ${o.note} | ${await storeLook(p)}`); }
+    if (!(await onLogin(p))) { const o = await signOutIos(p); if (!o.ok) {
+      // the walk stays red (a stuck app is never told as green), the ones after it get an app that was started anew
+      const stuck = await storeLook(p);
+      const after = await relaunch(p, s.driver, env.IOS_BUNDLE_ID || DEFAULT_BUNDLE_ID);
+      // the public log shows 900 characters: the bases first, the page's words last
+      throw new Error(`ios: the session of an earlier walk could not be signed out | stuck: ${stuck.split('; at /')[0]} | ${after.replace(/; at \/[^)]*/, '')} | ${o.note}`);
+    } }
   }
   console.log(`KIT START ${path.basename(info.file)} ios ${isDryIos(env) ? 'dry' : 'simulator'} ${p.url()}`);
   await use(p);

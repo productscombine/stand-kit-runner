@@ -63,7 +63,8 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
       await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
       await p.getByRole('button', { name: 'Далее' }).click();
       await p.getByText('Стадии и исполнители').waitFor({ timeout: 15000 });
-      const row = p.locator('div.rounded-xl.border-gray-200.bg-white').filter({ hasText: 'Мойка' }).first();
+      // the card of one stage (StepStages.tsx): the innermost box that holds the name, the arrow «Выше» and the performer's button
+      const row = p.locator('div').filter({ hasText: 'Мойка' }).filter({ has: p.getByRole('button', { name: 'Выше' }) }).filter({ has: p.getByRole('button', { name: /Исполнитель/ }) }).last();
       await row.getByRole('button', { name: /Исполнитель/ }).click();
       await row.getByRole('button', { name: '+ Подрядчик' }).first().click({ timeout: 10000 }); await p.waitForTimeout(1500);
       await p.getByPlaceholder('Имя подрядчика').fill('Подр' + sfx); await p.getByPlaceholder('Телефон').first().fill('+7901' + sfx.padStart(7, '2')); await p.getByPlaceholder('Договорная сумма, ₽').fill('1500');

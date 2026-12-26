@@ -124,13 +124,31 @@ folder, pushes the category and the services, sets the two settings). «The app 
 | `apk:passDocs` | `apk/passDocs.ts` (`P14_B5=r144`, then `docs`) | screens-orders, app-order-documents | apk-docs | the app pair |
 | `apk:passWrite` | `apk/passWrite.ts` | screens-clients, screens-orders, screens-payouts | apk-write | the app pair; for the long-name run the studios of `apk/narrow/seed.ts` (`P14_ACCOUNT=stress`, `STAND_PASS_SECRETS` = their folder) |
 | `apk:passNarrow` | `apk/passNarrow.ts` | screens-clients, screens-orders, screens-settings, screens-notifications, screens-studio | apk-narrow | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`); the rows of `P14_CHANGE=1` last |
+| `apk:newRows` | `apk/newRows.ts` (`P15_PART`) | screens-clients, screens-bookings, screens-orders | apk-new | the app pair |
+| `apk:newRowsMore` | `apk/newRowsMore.ts` (`P15_PART`) | screens-orders, screens-clients, screens-settings | apk-new2 | the app pair |
+| `apk:newRowsOwed` | `apk/newRowsOwed.ts` (`P15_PART`) | screens-orders, screens-clients, app-order-documents | apk-new3 | the app pair |
+| `apk:narrowCarried` | `apk/narrowCarried.ts` (`P15_ONLY`) | screens-orders, screens-settings, screens-clients | apk-carried | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`) |
+| `apk:oldScreens` | `apk/oldScreens.ts` | screens-orders | apk-new3 | the app pair |
+| `apk:buildThreeTaps` | `apk/buildThreeTaps.ts` (`P16_PART`) | screens-clients, screens-orders | apk-taps | the app pair |
+| `apk:buildThreeNarrow` | `apk/buildThreeNarrow.ts` (`P16_ONLY`) | screens-orders, screens-clients, screens-settings | apk-carried | the studios of `apk/narrow/seed.ts` (`P14_STUDIO`) |
+| `apk:buildFourLayers` | `apk/buildFourLayers.ts` (`P16_PART`) | screens-clients, screens-orders, screens-settings | apk-layers | the app pair |
+| `apk:buildFourText` | `apk/buildFourText.ts` (`P16_PART`) | screens-clients | apk-taps | the app pair |
+| `apk:signInFresh` | `apk/signInFresh.ts` (`P16_N`) | screens-auth, app-auth | apk-first | the app pair; it clears the app |
 | `web:passCrawl` | `web/passCrawl.ts` (`P14_ENGINE`) | screens-auth, app-layout, screens-orders, screens-clients, screens-bookings, screens-settings | web-crawl-c, web-crawl-w | the web pair; signs it out: alone |
 | `web:passDocs` | `web/passDocs.ts` (`P14_B7`, `P14_ENGINE`) | screens-orders, app-order-documents | web-acts-c, web-acts-w (r146, r147 printed and signed, r1410), web-docs-c, web-docs-w (failed, stale, ready, docs) | the web pair |
 | `web:passWrite` | `web/passWrite.ts` (`P14_PHASE`, `P14_ENGINE`) | screens-clients, screens-orders, screens-payouts, screens-settings, screens-bookings | web-write-c, web-write-w, web-long (long names) | the web pair; phases in order a, b2, b3, c, t (`p14w-<engine>-state.json`); web-long: the studios of `web/seed.ts` (`P14_ACCOUNT`). WebKit: a with `P14_PERSIST=1`, no b2. Phase c takes the service of its catalog-edit from `P14_SVC` (what `seedPair.ts` prints); with none that flow is COULD-NOT-CHECK |
 | `web:states` | `web/states.ts` (`P14_MODE`) | screens-clients, screens-orders, screens-payouts, screens-studio, app-layout | web-states-c, web-states-w | the studios of `web/seed.ts`, new ones per engine; rows, then change (it uses up the leads) |
 | `web:crawl` | `web/crawl.ts` (`P14_W`, `P14_PART`) | screens-orders, screens-clients, screens-studio, screens-settings, screens-notifications, screens-onboarding, app-layout | web-narrow (states), web-long (routes) | the studios of `web/seed.ts`; routes also the web pair (as `<STAND_PASS_SECRETS>/web`) |
 | `web:probe` | `web/probe.ts` | app-layout, screens-orders, screens-clients, screens-settings, screens-studio | web-narrow | the studios of `web/seed.ts` |
-| `web:ordersViews` | `web/ordersViews.ts` | screens-orders | web-narrow | the studios of `web/seed.ts` |
+| `web:ordersViews` | `web/ordersViews.ts` | screens-orders | web-narrow, web-looks-* | the studios of `web/seed.ts` |
+| `web:newRows` | `web/newRows.ts` (`P15_PART`, `P14_ENGINE`) | screens-clients, screens-bookings, screens-orders | web-new-* | a fresh pair of accounts (`STAND_PASS_SECRETS`) |
+| `web:newRowsMore` | `web/newRowsMore.ts` (`P15_PART`, `P14_ENGINE`) | screens-orders, screens-clients, screens-settings | web-new2-* | a fresh pair of accounts |
+| `web:narrowCarried` | `web/narrowCarried.ts` (`P14_ENGINE`) | screens-orders, screens-settings, screens-clients | web-carried-* | the studios of `web/seed.ts` (`P14_STUDIO`, read only) |
+| `web:buildThreeTaps` | `web/buildThreeTaps.ts` (`P16_PART`, `P14_ENGINE`) | screens-clients, screens-orders | web-taps-* | a fresh pair of accounts |
+| `web:buildThreeNarrow` | `web/buildThreeNarrow.ts` (`P16_ONLY`, `P14_ENGINE`) | screens-orders, screens-clients, screens-settings | web-carried-* | the `stress` studio of `web/seed.ts` as `ntowner2.json`, `P14_STUDIO` |
+| `web:buildThreeTabs` | `web/buildThreeTabs.ts` (`P16_PART`, `P14_ENGINE`) | screens-orders, screens-settings | web-tabs-* | a fresh pair of accounts |
+| `web:buildFourLayers` | `web/buildFourLayers.ts` (`P16_PART`, `P14_ENGINE`) | screens-clients, screens-orders, screens-settings | web-layers-* | a fresh pair of accounts |
+| `web:buildFourText` | `web/buildFourText.ts` (`P16_PART`, `P14_ENGINE`) | screens-clients | web-taps-* | a fresh pair of accounts |
 | `web-full:passWrite` | `web-full/passWrite.ts` (`P14_PHASE`) | screens-clients, screens-orders, screens-payouts, screens-settings, screens-bookings | wf-write-c, wf-write-w; with `P14_ENGINE=race` wf-race-c, wf-race-w; with `photo` wf-photo-c, wf-photo-w | the web pair; phases in order a, b2, b3, c, t (`P14_SVC` of c = what `seedPair.ts` prints). WebKit: a with `P14_PERSIST=1`, no b2 |
 | `web-full:passNew` | `web-full/passNew.ts` (`P14_NEW`) | screens-clients, screens-orders, app-order-documents, screens-analytics | wf-fresh-* (blacklist, offline), wf-write-* (analytics), wf-early-* (docflash), wf-race-* (race), wf-handover-* (handover), wf-photo-c (offphoto) | a fresh studio each for blacklist and offline; the web pair for the others. race reads `p14w-race-state.json` of `passWrite` a, b2, handover the one of `passEarly` prep, offphoto `p14w-photo-state.json` of `passWrite` a; docflash needs two orders with papers |
 | `web-full:passDelta` | `web-full/passDelta.ts` (`P14_B2`) | screens-clients, screens-drafts, worker-routes | wf-delta-c, wf-delta-w | a fresh studio for each of phone, body, draft |

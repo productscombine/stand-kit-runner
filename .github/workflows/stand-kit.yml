@@ -1,5 +1,5 @@
 # The stand kit on GitHub's machines: 10 web jobs, 20 Android emulator jobs, 5 iOS simulator jobs (LANES of
-# runner/kitShard.mjs), 34 jobs of the release walks in browsers and 14 on the emulator (RELEASE_LANES), one verdict. 20 jobs run
+# runner/kitShard.mjs), 40 jobs of the release walks in browsers and 20 on the emulator (RELEASE_LANES), one verdict. 20 jobs run
 # at once, 5 of them macOS; the rest wait in GitHub's queue.
 #
 # The input «lanes» starts some of them only: the others are skipped, and the verdict says PART, never GREEN.
@@ -155,7 +155,8 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 5
+      # three at once: GitHub gives about that many Macs, and a fourth job that waits 15 minutes for one is cancelled (26.12, three runs)
+      max-parallel: 3
       matrix:
         shard: [1, 2, 3, 4, 5]
     env:
@@ -216,7 +217,7 @@ jobs:
         run: node runner/cli.mjs clean ios "${{ matrix.shard }}/5"
 
   release-web:
-    name: release-web ${{ matrix.shard }}/34
+    name: release-web ${{ matrix.shard }}/40
     if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-web,')
     runs-on: ubuntu-24.04
     # the ceiling of a job; the walk is cut before it, so that the report and the removal still run
@@ -224,7 +225,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -244,7 +245,7 @@ jobs:
           npx playwright install --with-deps chromium webkit
       - name: Walk the groups of this job
         timeout-minutes: 330
-        run: node runner/cli.mjs shard release-web "${{ matrix.shard }}/34"
+        run: node runner/cli.mjs shard release-web "${{ matrix.shard }}/40"
       - name: Upload the job's report
         if: always()
         uses: actions/upload-artifact@v4
@@ -257,10 +258,10 @@ jobs:
         # a studio left behind is said here in red; it is no verdict on the build
         if: always()
         continue-on-error: true
-        run: node runner/cli.mjs clean release-web "${{ matrix.shard }}/34"
+        run: node runner/cli.mjs clean release-web "${{ matrix.shard }}/40"
 
   release-app:
-    name: release-app ${{ matrix.shard }}/14
+    name: release-app ${{ matrix.shard }}/20
     if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-app,')
     runs-on: ubuntu-24.04
     # the ceiling of a job; the walk is cut before it, so that the report and the removal still run
@@ -268,7 +269,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -311,7 +312,7 @@ jobs:
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
-            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard release-app "${{ matrix.shard }}/14"
+            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard release-app "${{ matrix.shard }}/20"
       - name: Upload the job's report
         if: always()
         uses: actions/upload-artifact@v4
@@ -324,7 +325,7 @@ jobs:
         # a studio left behind is said here in red; it is no verdict on the build
         if: always()
         continue-on-error: true
-        run: node runner/cli.mjs clean release-app "${{ matrix.shard }}/14"
+        run: node runner/cli.mjs clean release-app "${{ matrix.shard }}/20"
 
   verdict:
     name: Verdict

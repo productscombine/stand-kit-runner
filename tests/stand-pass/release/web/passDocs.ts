@@ -21,6 +21,8 @@ const CRED: any = account(PAIR_OWNER);
 const ENG = process.env.P14_ENGINE || 'chrome';
 const WHAT = process.env.P14_B7 || 'r146';
 const PARTS = (process.env.P14_PARTS || '').split(',').filter(Boolean);
+// P14_ONE=1: one row of the state only (the second engine of a pass): r147 at once over the slowed list, r1410 the printed contract.
+const ONE = process.env.P14_ONE === '1';
 const TAG = process.env.P14_TAG ? '-' + process.env.P14_TAG : '';
 const W = `${HOSTS.api}/api/v1`;
 const BAD = /document_exists|код:|Напишите в поддержку|undefined|NaN|Не удалось|Фото не принято|Новое фото не принято|Что-то пошло не так/;
@@ -207,7 +209,7 @@ async function fillRefusal(p: Page) {
 }
 
 const part = async (p: Page, name: string, fn: () => Promise<void>) => {
-  if (PARTS.length && !PARTS.includes(name.split(':')[0])) return;
+  if (PARTS.length && !PARTS.includes(name.split(':')[0]) && !PARTS.includes(name)) return;
   try { await fn(); } catch (e: any) {
     await shot(p, `${name.replace(/\W+/g, '_')}-error`);
     chk(`${name}: the walk itself`, 'CNC', String(e?.message ?? e).split('\n').slice(0, 3).join(' ') + ' | ' + p.url() + ' | ' + (await txt(p)).slice(0, 300));
@@ -470,10 +472,10 @@ async function r147(p: Page) {
     const listUrl = new RegExp(`/api/v1/order/${oid}/documents(\\?.*)?$`);
     let answeredAt: number[] = [];
     p.on('response', (r) => { if (listUrl.test(r.url()) && r.request().method() === 'GET') answeredAt.push(Date.now()); });
-    for (const [when, delay] of [['at once', 0], ['after 1 min', 60_000], ['after 6 min', 360_000]] as [string, number][]) {
+    for (const [when, delay] of ([['at once', 0], ['after 1 min', 60_000], ['after 6 min', 360_000]] as [string, number][]).slice(0, ONE ? 1 : 3)) {
       const wait = landed + delay - Date.now(); if (wait > 0) await p.waitForTimeout(wait);
-      for (const slow of [true, false]) {
-        for (const screen of ['completion', 'drawer']) {
+      for (const slow of ONE ? [true] : [true, false]) {
+        for (const screen of ONE ? ['completion'] : ['completion', 'drawer']) {
           F.slowList = 0; await go(p, `/orders/${oid}`, 2000);
           F.slowList = slow ? 12000 : 0;
           answeredAt = [];
@@ -598,7 +600,7 @@ async function r1410(p: Page) {
     await p.waitForTimeout(4000);
     await sweep(p, oid, 'contract printed', [['order card', '/orders/' + oid], ['files drawer', `/orders/${oid}/documents`], ['contract step', `/orders/${oid}/documents/contract`]]);
   });
-  await part(p, 'r1410:act+handover', async () => {
+  if (!ONE) await part(p, 'r1410:act+handover', async () => {
     const oid = await makeOrder(p, 2); await contractSigned(p, oid);
     await pressAct(p, await toActButton(p, oid));
     let a = await waitDoc(p, oid, 'annex', 'printed'); if (!a.some((x) => x.status === 'printed')) throw new Error('annex not printed: ' + brief(a));

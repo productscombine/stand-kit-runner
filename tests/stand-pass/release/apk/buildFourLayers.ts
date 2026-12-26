@@ -1,0 +1,189 @@
+// release 1.5 build 4 on the APK, row g1 (#5582): a double tap with a pause of 20 to 340 ms on every door that opens a bottom
+// sheet, a window or a question: the layer stays; then ONE tap outside closes it, and a hold and a swipe inside work as
+// before. P16_PART = doors (default) | inside, P16_WIDTHS, P16_DOORS (names). Every touch is a finger's (CDP touch events).
+// The account is a fresh pair (STAND_PASS_SECRETS). Ported from the web walk of build 4. Output new15-b4-<part>-apk.json.
+import type { Locator, Page } from '@playwright/test';
+import { test } from '../shard';
+import { api, device, go, path_, report, seedClient, shot, txt, uniq, ENG, OW } from './newRowsKit';
+import { doubleTap, setSize, resetSize } from './buildThreeKit';
+import { holdAt, swipeBy, tapAt } from './buildFourTouch';
+import { buildOrder, pullLib, pushOrder } from '../../../../scripts/stand-fill/orders.mjs';
+
+const PART = process.env.P16_PART || 'doors';
+const WIDTHS = (process.env.P16_WIDTHS || '320,360,390,412').split(',').map(Number);
+const ONLY = (process.env.P16_DOORS || '').split(',').filter(Boolean);
+const LAYER = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+
+test(`build4 layers ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-orders', '@screens-settings'] }, async () => {
+  test.setTimeout(3_500_000);
+  const r = report(`b4-${PART}`); const { chk, flow, note } = r;
+  const a = await api();
+  const due = await seedClient(a, 'Дверев' + uniq(), (c) => { c.nextContactAt = new Date(Date.now() - 864e5).toISOString(); c.nextContactKind = 'callback'; });
+  const plain = await seedClient(a, 'Планов' + uniq());
+  const lead = await seedClient(a, 'Лидов' + uniq(), (c) => { c.leadStatus = 'lost'; c.lostReasons = ['Дорого']; c.leadStatusHistory = [{ code: 'lost', at: new Date().toISOString() }]; });
+  const shim = { call: async (_t: string, _s: string, method: string, route: string, body?: unknown) => a.call(method, route.replace(/^\/api\/v1/, ''), body) };
+  const lib = await pullLib(shim, '', OW.studioId!);
+  const settings = (await a.call('GET', '/settings')).settings;
+  const owner = await seedClient(a, 'Заказчиков' + uniq());
+  const day = new Date(); day.setUTCHours(9, 0, 0, 0);
+  const built = await buildOrder(lib, OW.studioId!, { client: owner, car: owner.cars[0], services: [lib.services[0]], createdByEmployeeId: a.me.employeeId, orderNumber: `B4-${uniq().slice(-6)}`, startAt: day.toISOString(), endAt: new Date(day.getTime() + 36e5).toISOString(), createdAt: new Date().toISOString(), settings, priority: 'normal' });
+  await pushOrder(shim, '', OW.studioId!, built);
+  const oid = built.order.id as string;
+  const stages = async () => ((await a.pull()).orderStageInstances ?? []).map((x: any) => x.data ?? x).filter((x: any) => x.orderId === oid).map((x: any) => `${x.id}:${x.status}`).sort().join();
+
+  const d = await device(r.out); const p: Page = d.p;
+  p.setDefaultTimeout(12_000);
+  const layer = () => p.locator(LAYER);
+  const open = async () => (await layer().count()) > 0;
+  const fresh = async () => {
+    await p.evaluate(() => { Object.keys(localStorage).filter((k) => /^form-draft|pending/.test(k)).forEach((k) => localStorage.removeItem(k)); sessionStorage.clear(); });
+    for (let i = 0; i < 3 && await open(); i++) { await p.keyboard.press('Escape').catch(() => {}); await p.waitForTimeout(600); }
+    await go(p, '/studio');
+  };
+  const tab = async (name: RegExp) => {
+    await go(p, '/orders');
+    const tabs = p.getByRole('tablist', { name: 'Вид заказов' });
+    const t = tabs.getByRole('tab', { name });
+    const hints = async () => { for (let i = 0; i < 8 && await p.getByTestId('board-hint').isVisible().catch(() => false); i++) { await p.getByTestId('board-hint').getByRole('button', { name: /^(Далее|Готово)$/ }).click(); await p.waitForTimeout(300); } };
+    await hints();
+    if (await t.getAttribute('aria-selected') !== 'true') { await t.click(); await p.waitForTimeout(1200); await hints(); }
+    return t;
+  };
+  const orderMenu = async () => { await go(p, '/orders/' + oid); await p.locator('button:has(svg.lucide-ellipsis-vertical), button:has(svg.lucide-more-vertical)').first().click(); await p.waitForTimeout(600); };
+  const rowMenu = async () => {
+    await tab(/^Список/);
+    const row = p.getByRole('button').filter({ hasText: owner.lastName }).first();
+    await row.scrollIntoViewIfNeeded(); await p.waitForTimeout(500);
+    const b = (await row.boundingBox())!;
+    await holdAt(p, b.x + b.width / 2, b.y + 20);
+  };
+
+  // name, the pauses asked, the kind of layer, a text that stands in it, open the screen and give the button
+  type Door = { name: string; pauses: number[]; kind: 'sheet' | 'window' | 'question'; says: string; to: () => Promise<Locator> };
+  const ALL = [20, 90, 170, 240, 280];
+  const THREE = [20, 170, 280];
+  const DOORS: Door[] = [
+    { name: 'view-board', pauses: ALL, kind: 'sheet', says: '', to: () => tab(/^Доска/) },
+    { name: 'view-calendar', pauses: THREE, kind: 'sheet', says: '', to: () => tab(/^Календарь/) },
+    { name: 'view-list-filter', pauses: THREE, kind: 'sheet', says: 'Группировка', to: () => tab(/^Список/) },
+    { name: 'reached', pauses: ALL, kind: 'sheet', says: 'Как прошёл разговор|Дозвонились', to: async () => { await go(p, '/clients/' + due.id); return p.getByRole('button', { name: 'Дозвонились', exact: true }).first(); } },
+    { name: 'plan-call', pauses: ALL, kind: 'sheet', says: 'Запланировать звонок', to: async () => { await go(p, '/clients/' + plain.id); return p.getByRole('button', { name: 'Запланировать звонок' }).first(); } },
+    { name: 'status-refusal', pauses: THREE, kind: 'sheet', says: 'Почему клиент отказался', to: async () => { await go(p, '/clients/' + lead.id); return p.getByRole('button', { name: 'Причина отказа', exact: true }).first(); } },
+    { name: 'stage-manage', pauses: THREE, kind: 'sheet', says: 'Этапы заказа', to: async () => { await go(p, '/orders/' + oid); return p.getByRole('button', { name: /Настроить этапы/ }).first(); } },
+    { name: 'stage-pick', pauses: THREE, kind: 'sheet', says: 'Сменить этап', to: async () => { await rowMenu(); return p.getByRole('menu').getByRole('button', { name: 'Сменить этап' }).or(p.getByRole('menuitem', { name: 'Сменить этап' })).first(); } },
+    { name: 'window-add-studio', pauses: THREE, kind: 'window', says: 'точк', to: async () => { await go(p, '/settings/studios'); return p.getByRole('button', { name: /Добавить точку/ }).first(); } },
+    { name: 'ask-delete-client', pauses: THREE, kind: 'question', says: 'Удалить', to: async () => { await go(p, '/clients/' + plain.id); await p.getByRole('button', { name: 'Меню', exact: true }).click(); await p.waitForTimeout(600); return p.getByRole('menuitem', { name: 'Удалить клиента' }); } },
+    { name: 'ask-delete-order', pauses: THREE, kind: 'question', says: 'Удалить', to: async () => { await orderMenu(); return p.getByRole('menuitem', { name: 'Удалить заказ' }); } },
+  ].filter((x) => !ONLY.length || ONLY.includes(x.name)) as Door[];
+
+  /** A tap outside the layer, above a sheet or beside a window; returns whether there is room. */
+  const tapOutside = async () => {
+    const b = (await layer().first().boundingBox())!;
+    if (b.y <= 24) return false;
+    await tapAt(p, 8, b.y / 2);
+    return true;
+  };
+  const inside = async (x: number, y: number) => { const b = await layer().first().boundingBox(); return !!b && x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height; };
+  /** Opens a door by a double tap; a pause that came out over 345 ms is asked again, shorter. */
+  const twice = async (door: Door, pause: number) => {
+    let ask = pause;
+    for (let turn = 0; ; turn++) {
+      await fresh();
+      const button = await door.to(); await p.waitForTimeout(700);
+      const before = path_(p);
+      await button.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(500);
+      const bb = (await button.boundingBox())!;
+      const t = await doubleTap(p, button, ask);
+      if (turn < 2 && (t.gap ?? 0) > 345) { ask = Math.max(0, ask - 60); continue; }
+      return { t, before, at: { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 } };
+    }
+  };
+  const saysIt = async (says: string) => !says || new RegExp(says, 'i').test(await layer().first().innerText().catch(() => '') + await layer().locator('input,textarea').first().getAttribute('placeholder', { timeout: 500 }).catch(() => ''));
+
+  try {
+    if (PART === 'doors') {
+      for (const w of WIDTHS) {
+        await setSize(p, w);
+        for (const door of DOORS) for (const pause of door.pauses) {
+          const id = `g1 ${door.name} ${w} pause ${pause}`;
+          await flow(id, p, async () => {
+            const was = door.name === 'stage-pick' ? await stages() : '';
+            const { t, before, at } = await twice(door, pause);
+            const stood = await open();
+            const says = stood && await saysIt(door.says);
+            await shot(p, `b4-${door.name}-${w}-${pause}`);
+            chk(`${id}: the layer stays open, no other screen`, (t.gap ?? 0) > 345 ? 'CNC' : stood && says && path_(p) === before, JSON.stringify({ gap: t.gap, pressed: t.on, path: path_(p), before, open: stood, says, seen: stood ? '' : (await txt(p)).slice(0, 150) }));
+            if (door.name === 'stage-pick') { await p.waitForTimeout(1500); chk(`${id}: the second tap moved no stage`, (await stages()) === was, ''); }
+            if (!stood) return;
+            const under = await inside(at.x, at.y);
+            if (!(await tapOutside())) { chk(`${id}: one tap outside`, 'CNC', 'no room outside the layer'); return; }
+            let still = await open();
+            if (door.kind === 'question') {
+              // a question has never closed by a tap outside: it stays, and ONE tap on «Отмена» closes it
+              chk(`${id}: the question still stands after a tap outside (as before)`, still, '');
+              const c = (await p.getByRole('alertdialog').getByRole('button', { name: /^(Отмена|Нет|Закрыть)$/ }).first().boundingBox())!;
+              await tapAt(p, c.x + c.width / 2, c.y + c.height / 2);
+              chk(`${id}: one tap on «Отмена» closes it`, !(await open()) && path_(p) === before, path_(p));
+              return;
+            }
+            if (still && under) {
+              await tapOutside(); still = await open();
+              chk(`${id}: the second tap outside closes it (the second press landed inside: known, 1.6)`, !still, 'first tap outside did nothing');
+              return;
+            }
+            chk(`${id}: one tap outside closes it`, !still && path_(p) === before, JSON.stringify({ path: path_(p), open: still, secondPressInside: under }));
+          });
+        }
+      }
+      chk('g1: the client of the delete question is still there', (await a.live('clients')).some((c) => c.id === plain.id), '');
+      chk('g1: the order of the delete question is still there', (await a.live('orders')).some((o) => o.id === oid), '');
+    }
+
+    if (PART === 'inside') {
+      for (const w of WIDTHS) {
+        await setSize(p, w);
+        // a swipe down closes a sheet; a short slow swipe leaves it
+        for (const door of DOORS.filter((x) => x.kind === 'sheet')) {
+          await flow(`g1 swipe ${door.name} ${w}`, p, async () => {
+            await twice(door, 170);
+            if (!(await open()) || !(await saysIt(door.says))) { chk(`g1 swipe ${door.name} ${w}: the sheet is open`, 'CNC', ''); return; }
+            const b = (await layer().first().boundingBox())!;
+            await swipeBy(p, b.x + b.width / 2, b.y + 8, 0, 16, 60);
+            chk(`g1 swipe ${door.name} ${w}: a short slow swipe leaves it open`, await open(), '');
+            if (!(await open())) return;
+            await swipeBy(p, b.x + b.width / 2, b.y + 8, 0, Math.min(b.height - 20, 420));
+            await shot(p, `b4-swipe-${door.name}-${w}`);
+            chk(`g1 swipe ${door.name} ${w}: a swipe down closes it`, !(await open()), '');
+          });
+        }
+        // a hold inside: the choice of the list look is taken on release
+        await flow(`g1 hold view-list ${w}`, p, async () => {
+          await twice({ name: 'view-list', pauses: [], kind: 'sheet', says: '', to: () => tab(/^Список/) }, 170);
+          const choice = layer().getByRole('menuitemradio', { checked: false }).first();
+          const name = (await choice.innerText()).trim();
+          const b = (await choice.boundingBox())!;
+          await holdAt(p, b.x + b.width / 2, b.y + b.height / 2);
+          const on = await layer().getByRole('menuitemradio', { name, exact: true }).getAttribute('aria-checked');
+          await shot(p, `b4-hold-${w}`);
+          chk(`g1 hold ${w}: a held press on «${name}» takes it, the sheet stays`, on === 'true' && await open(), `checked=${on}`);
+          const c = (await layer().getByRole('button', { name: 'Закрыть', exact: true }).boundingBox())!;
+          await tapAt(p, c.x + c.width / 2, c.y + c.height / 2);
+          chk(`g1 hold ${w}: «Закрыть» closes with one tap`, !(await open()), '');
+        });
+        // a hold on «Отмена» of a question closes it
+        await flow(`g1 hold question ${w}`, p, async () => {
+          await twice(DOORS.find((x) => x.name === 'ask-delete-client')!, 170);
+          const b = (await p.getByRole('alertdialog').getByRole('button', { name: 'Отмена' }).boundingBox())!;
+          await holdAt(p, b.x + b.width / 2, b.y + b.height / 2);
+          chk(`g1 hold ${w}: a held press on «Отмена» of «Удалить?» closes it`, !(await open()), '');
+        });
+      }
+      chk('g1 inside: the client is still there', (await a.live('clients')).some((c) => c.id === plain.id), '');
+    }
+  } finally { resetSize(); }
+
+  await d.close();
+  note(`errors ${r.out.pageErrors.length}, http ${r.out.http.slice(0, 6).join(' ; ')}`);
+  chk(`b4-${PART}: no page error`, !r.out.pageErrors.length, r.out.pageErrors.slice(0, 4).join(' | '));
+  r.out.endedAt = new Date().toISOString(); r.save();
+});
