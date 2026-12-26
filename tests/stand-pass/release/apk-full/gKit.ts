@@ -10,6 +10,7 @@ import { openWebView, signInNative, dismissNotices, adb } from './android';
 import { outDir } from '../../standPass';
 import { account } from '../accounts.ts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService.ts';
 
 export const HOSTS = standHosts(process.env);
 export const W = `${HOSTS.api}/api/v1`;
@@ -112,8 +113,8 @@ export async function openApp(o: { routes?: boolean; who?: { email: string; pass
 }
 
 /** «Печать» and the inspection finish open the system print screen over the app: a person leaves it with back. */
-export async function leaveSystem(p: Page, secs = 6): Promise<string> {
-  for (let i = 0; i < secs; i++) {
+export async function leaveSystem(p: Page, secs = 6, over: () => boolean = () => false): Promise<string> {
+  for (let i = 0; i < secs && !over(); i++) {
     await p.waitForTimeout(1000);
     const t = adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=[^\n]*/)?.[0] ?? '';
     if (/printspooler|ChooserActivity|intentresolver|documentsui|photopicker/.test(t)) {
@@ -142,8 +143,7 @@ export async function makeOrder(p: Page, o: { noWait?: boolean } = {}) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }).catch(async () => { await p.getByRole('button', { name: 'Далее' }).click(); await s.waitFor({ timeout: 30000 }); }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   let picked = false;
   for (let k = 0; k < 9; k++) {
     const nw = p.getByText('Не готов ждать', { exact: true }).first();
@@ -211,9 +211,9 @@ export async function pressAct(p: Page, act: ReturnType<Page['getByRole']>) {
   await act.click({ timeout: 20000 }); await p.waitForTimeout(1200);
   const noPhoto = p.getByRole('button', { name: /Завершить без фото|Всё равно завершить/ }).first(); if (await noPhoto.isVisible().catch(() => false)) { await noPhoto.click(); await p.waitForTimeout(1500); }
   // «Завершить и отправить» (a client who does not wait) opens the share sheet once the act is composed, and the app goes to
-  // the completion screen only after the sheet closes: a sheet left open navigates a later walk away (run 1, refusal).
+  // the completion screen only after the sheet closes (a slow stand composes the act for over a minute, so the sheet is waited for that long): a sheet left open navigates a later walk away (run 1, refusal).
   const confirm = p.getByRole('button', { name: 'Завершить и отправить' });
-  if (await confirm.waitFor({ timeout: 10000 }).then(() => true, () => false)) { await confirm.click(); const sheet = await leaveSystem(p, 40); if (sheet === 'none') note('no share sheet in 40 s after «Завершить и отправить»'); }
+  if (await confirm.waitFor({ timeout: 10000 }).then(() => true, () => false)) { await confirm.click(); const sheet = await leaveSystem(p, 150, () => p.url().endsWith('/inspection/complete')); if (sheet === 'none') note('no share sheet after «Завершить и отправить»'); }
   await p.getByText(/Осмотр успешно завершен|Осмотр сохран/).first().waitFor({ timeout: 30000 }).catch(() => {});
 }
 /** handover | refusal | addendum: up to the preview. */

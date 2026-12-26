@@ -5,6 +5,7 @@
 // Then the neighbours: an order whose act is printed with nothing queued, and one whose act is signed, still say ready.
 import { type Page } from '@playwright/test';
 import { test } from '../shard';
+import { listAnswered } from '../listAnswered';
 import { openApp, setRun, out, save, chk, note, txt, go, shot, part, F, holdPut, release, healAll, seen, since, has, story, now, makeOrder, contractSigned, pickFile, waitDoc, liveDocs, brief, toActButton } from './common';
 
 const OWN = /Акт осмотра ждёт отправки/;
@@ -60,8 +61,10 @@ async function r146(p: Page, f: Fault) {
   f.arm();
   const from = seen.length; const failedBefore = F.failedPrints; const heldBefore = F.heldPuts; const reads = F.listReads;
   await finish(p, act, n);
-  const samples: string[] = []; const screens: { at: number; t: string; printed: boolean }[] = [];
-  const sample = async (label: string) => { const t = await txt(p); const pr = printed(await liveDocs(oid, 'annex')); screens.push({ at: now(), t, printed: pr }); samples.push(`${label} printed ${pr} «${t.slice(0, 110)}»`); await shot(p, `${f.key}-${label}`); };
+  const samples: string[] = []; const screens: { at: number; t: string; printed: boolean; here: boolean }[] = [];
+  const sample = async (label: string) => { // the address changes before the screen is drawn: its own title first
+    if (p.url().endsWith('/inspection/complete')) await p.getByText('Завершение осмотра').first().waitFor({ timeout: 10_000 }).catch(() => {});
+    const t = await txt(p); const pr = printed(await liveDocs(oid, 'annex')); screens.push({ at: now(), t, printed: pr, here: p.url().endsWith('/inspection/complete') }); samples.push(`${label} printed ${pr} «${t.slice(0, 110)}»`); await shot(p, `${f.key}-${label}`); };
   await sample('done-0s'); await p.waitForTimeout(5000); await sample('done-6s'); await p.waitForTimeout(11000); await sample('done-18s');
 
   // (3) the files drawer while the act waits
@@ -87,11 +90,11 @@ async function r146(p: Page, f: Fault) {
 
   const all = since(from).filter((s) => s.path.endsWith('/inspection/complete'));
   const early = all.filter((s) => s.flags.includes('ready') && (srv.firstPrinted < 0 || s.at < srv.lastNot));
-  const pendingShots = screens.filter((s) => !s.printed);
+  const pendingShots = screens.filter((s) => !s.printed && s.here); // a slow phone may still stand on the inspection itself
   const waited = srv.lastNot - (all[0]?.at ?? srv.lastNot);
   const where = `order ${oid} | server without the printed act for ${(waited / 1000).toFixed(1)} s on the screen | ${injected}`;
   chk(`${n}: never «Документы готовы!» before the own act lands`, pendingShots.length === 0 ? 'CNC' : !early.length && pendingShots.every((s) => !READY.test(s.t)), `${where} | early ${story(early)} | ${samples.join(' | ')}`);
-  chk(`${n}: the screen shows the act waits to be sent`, pendingShots.length === 0 ? 'CNC' : pendingShots.every((s) => OWN.test(s.t)), `${where} | ${pendingShots.map((s) => s.t.slice(0, 160)).join(' | ')}`);
+  chk(`${n}: the screen shows the act waits to be sent`, pendingShots.length === 0 ? 'CNC' : pendingShots.every((s) => OWN.test(s.t)), `${pendingShots.filter((s) => !OWN.test(s.t)).map((s) => `at ${Math.round((s.at - (all[0]?.at ?? s.at)) / 1000)} s «${s.t.slice(0, 110)}»`).join(' ')} | ${where}`);
   chk(`${n}: never offers the old act beside it`, !has(all, 'oldact') && !screens.some((s) => OLD.test(s.t)) && !OLD.test(end), `${where} | ${story(all.filter((s) => s.flags.includes('oldact')))}`);
   chk(`${n}: never «на другом устройстве»`, !has(since(from), 'other'), `${where} | ${story(all)}`);
   chk(`${n}: after it lands «Документы готовы!», one printed act`, d.length === 1 && d[0].status === 'printed' && READY.test(end), `server ${brief(d)} | the open screen turned ready without re-entry ${stayed} | on re-entry «${end.slice(0, 180)}»`);
@@ -103,9 +106,9 @@ async function r146(p: Page, f: Fault) {
 async function stillReady(p: Page, oid: string, what: string) {
   for (const slow of [0, 12000]) {
     await go(p, `/orders/${oid}`, 1500);
-    F.slowList = slow;
+    F.slowList = slow; const reads = F.listReads;
     await go(p, `/orders/${oid}/inspection/complete`, 2000); const early = await txt(p); await shot(p, `ready-${what.replace(/\W+/g, '_')}-${slow}-2s`);
-    await p.waitForTimeout(13000); const late = await txt(p);
+    await listAnswered(F, reads, (ms) => p.waitForTimeout(ms), 3000); const late = await txt(p);
     chk(`neighbour, ${what}, nothing queued${slow ? ', list slowed 12 s' : ''}: the completion screen still says «Документы готовы!»`, READY.test(early) && READY.test(late) && !OWN.test(early + late), `order ${oid} | server ${brief(await liveDocs(oid, 'annex'))} | 2 s «${early.slice(0, 160)}» | 15 s «${late.slice(0, 120)}»`);
     F.slowList = 0;
   }
@@ -122,12 +125,12 @@ async function failedAct(p: Page) {
   await p.waitForTimeout(8000);
   for (const slow of [0, 12000, -1]) {
     const how = slow < 0 ? 'list read failing' : slow ? 'list slowed 12 s' : 'list not slowed';
-    await go(p, `/orders/${oid}`, 1500); F.slowList = Math.max(0, slow); F.failList = slow < 0;
+    await go(p, `/orders/${oid}`, 1500); F.slowList = Math.max(0, slow); F.failList = slow < 0; let reads = F.listReads;
     await go(p, `/orders/${oid}/inspection/complete`, 2000); const early = await txt(p); await shot(p, `failed-done-${slow}-2s`);
-    await p.waitForTimeout(13000); const late = await txt(p); await shot(p, `failed-done-${slow}-15s`);
+    await listAnswered(F, reads, (ms) => p.waitForTimeout(ms), 3000); const late = await txt(p); await shot(p, `failed-done-${slow}-15s`);
     const srv = await liveDocs(oid, 'annex');
     chk(`${n}, completion screen, ${how}: the failed line, never «Документы готовы!», never «ждёт отправки», no old act`, !printed(srv) && FAILED.test(late) && !READY.test(early + late) && !OWN.test(early + late) && !OLD.test(early + late), `order ${oid} | prints refused ${F.failedPrints - before} | server ${brief(srv)} | 2 s «${early.slice(0, 170)}» | 15 s «${late.slice(0, 200)}»`);
-    await go(p, `/orders/${oid}/documents`, 2000); const d2 = await txt(p); await p.waitForTimeout(13000); const d15 = await txt(p); await shot(p, `failed-drawer-${slow}`);
+    reads = F.listReads; await go(p, `/orders/${oid}/documents`, 2000); const d2 = await txt(p); await listAnswered(F, reads, (ms) => p.waitForTimeout(ms), 3000); const d15 = await txt(p); await shot(p, `failed-drawer-${slow}`);
     chk(`${n}, files drawer, ${how}: the failed line on the act row, never «ждёт отправки», no old act row`, (slow < 0 || FAILED.test(d15)) && !OWN.test(d2 + d15) && !otherRow(d15) && !/на другом устройстве/.test(d2 + d15), `order ${oid} | 2 s «${d2.slice(0, 170)}» | 15 s «${d15.slice(0, 260)}»`);
     F.slowList = 0; F.failList = false;
   }
