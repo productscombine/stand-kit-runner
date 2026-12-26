@@ -10,6 +10,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir, accountsDir, ENV_FILE, API } from './standEnv';
+import { pickService } from '../../pickService';
+import { pressPay } from '../payPress';
+import { photosOf, photoStored, seatOf } from '../photoStored';
 
 const DIR = outDir();
 const PAIR = process.env.P14_PAIR || accountsDir();
@@ -80,8 +83,7 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
     });
     await flow('order', async () => {
       const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill('Мойка');
-      await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-      await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+      await pickService(p);
       raw.classChips = (await txt(p)).match(/Класс[^.]{0,120}/)?.[0] ?? null;
       await snap('wizard-svc');
       await p.getByRole('button', { name: 'Далее' }).click();
@@ -139,20 +141,31 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
   }
   if (PHASE === 'b2') {
     await flow('inspection-photo', async () => {
-      const oid = st().oid; await go('/orders/' + oid); await p.waitForTimeout(4000);
+      const oid = st().oid; const seat = seatOf(p, W); await go('/orders/' + oid); await p.waitForTimeout(4000);
       await p.getByRole('button', { name: /Перейти к осмотру/ }).first().click({ timeout: 20000 }); await p.waitForTimeout(4000);
       await p.getByRole('button', { name: 'Сделать фото' }).click({ timeout: 20000 }); await p.waitForTimeout(20000);
       const vp = await p.evaluate(() => [window.innerWidth, window.innerHeight]);
       await p.mouse.click(vp[0] * 0.5, vp[1] * 0.9); await p.waitForTimeout(7000);
       const del = await p.getByRole('button', { name: 'Удалить фото' }).count(); await snap('shot');
       if (!del) throw new Error('no «Удалить фото» after the shutter: no photo row on the point');
-      return 'photo by the in-app camera (fake device feed) on the first point; «Удалить фото» x' + del;
+      const sent = await photoStored(photosOf(W, oid, seat), (ms) => p.waitForTimeout(ms)); // the next step is another browser
+      return 'photo by the in-app camera (fake device feed) on the first point; «Удалить фото» x' + del + ', on the server after ' + sent + ' s';
     });
   }
   if (PHASE === 'b3') {
     const oid = st().oid; const ctr = st().contractor;
     await flow('stages', async () => {
       await go('/orders/' + oid); await p.waitForTimeout(5000);
+      // 1.5 (jump-undone-inspection-2212): nobody jumps over an undone inspection, so it is finished first («Сформировать акт»).
+      if (await p.getByRole('button', { name: /Перейти к осмотру/ }).first().isVisible().catch(() => false)) {
+        await go(`/orders/${oid}/inspection/checklist`); await p.waitForTimeout(3000);
+        const m = p.getByPlaceholder('Например 59703'); if (await m.count()) { await m.fill('45120'); await m.blur(); await p.waitForTimeout(1500); }
+        await p.getByRole('button', { name: /Сформировать акт/ }).first().click({ timeout: 20000 });
+        const done = p.getByText('Завершение осмотра').first();
+        for (let i = 0; i < 20 && !(await done.isVisible().catch(() => false)); i++) { const x = p.getByRole('button', { name: /Всё равно|Продолжить|Завершить без фото/ }).first(); if (await x.isVisible().catch(() => false)) await x.click().catch(() => {}); await p.waitForTimeout(1500); }
+        await done.waitFor({ timeout: 10000 }); await snap('inspection-done'); await p.waitForTimeout(5000);
+        await go('/orders/' + oid); await p.waitForTimeout(5000);
+      }
       await p.getByRole('button', { name: 'Проверка', exact: true }).click({ timeout: 30000 });
       const line = p.getByTestId('jump-confirm-line'); const asked = await line.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
       if (asked) { await p.getByRole('dialog').getByRole('button', { name: /^(Закрыть и начать|Начать)$/ }).click(); await line.waitFor({ state: 'hidden', timeout: 10000 }); }
@@ -176,8 +189,8 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
     });
     await flow('payout', async () => {
       await p.getByRole('button').filter({ hasText: ctr }).filter({ hasText: /1\s?500\s?₽/ }).first().click({ timeout: 20000 });
-      const pay = p.getByRole('button', { name: /Выплатить сотруднику/ }); await pay.waitFor({ timeout: 15000 }); await pay.click();
-      await pay.waitFor({ state: 'hidden', timeout: 25000 }); await p.waitForTimeout(4000); const t = await txt(p); await snap('paid');
+      const pay = p.getByRole('button', { name: /Выплатить сотруднику/ }); await pay.waitFor({ timeout: 15000 }); raw.told = await pressPay(p, pay);
+      await p.waitForTimeout(4000); const t = await txt(p); await snap('paid');
       return 'payNow pressed for ' + ctr + '; screen after: ' + t.slice(0, 200);
     });
   }
