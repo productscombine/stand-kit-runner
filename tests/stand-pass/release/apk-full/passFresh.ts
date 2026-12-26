@@ -1,5 +1,6 @@
 // pass-1-4-apk: a FRESH studio (own owner login, nothing answered) for the car-class window cases CLS-WIN-001E..005E.
 // node --experimental-strip-types passFresh.ts  (env: common.ts) -> prints the fresh id and studio id
+import '../kitFetch.ts';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { env as E, freshDir } from './common.ts';

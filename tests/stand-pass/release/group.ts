@@ -6,7 +6,9 @@
 // 2. The steps, one after another, each the command shards.ts prints (one process per spec and width), over one evidence
 //    folder <temp>/out. One line each: «GROUP <id> <width> STEP <n>/<N> <shard> <env> PASS|FAIL|NOT RUN <seconds>».
 //    A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file. The line of a step
-//    FAILED for an evidence file with no result the reader knows (countResults) names that file.
+//    FAILED for an evidence file with no result the reader knows (countResults) names that file. Under a FAILED step stand up to
+//    WHY_LINES lines «GROUP <id> <width> WHY <n> <text>»: the checks that fell and the first line of what playwright threw
+//    (reasonsOf), then up to HTTP_LINES lines «HTTP»: what the server refused in that time (refusedOf). The runner of the public log takes the accounts out of them (runShard.mjs `say`); result.json holds none.
 // 3. <temp>/result.json { id, width, steps: [{ shard, env, verdict, seconds, open }] }, open = the checks the walk could not make
 //    (COULD-NOT-CHECK, not red by itself): no reason, no address, no login. The output of
 //    every process stays in <temp>/logs (it can hold what a walk typed: never publish that folder).
@@ -100,6 +102,73 @@ export function countResults(json: unknown): Counts {
   return n.pass + n.fail + n.open ? n : { ...n, fail: 1, unknown: true };
 }
 
+/**
+ * Rows that fall on a fault of the app a later release mends: their reason is said with the task that mends it. The step stays red; the
+ * reader knows it for an old one. A row goes from here with the change that mends it.
+ */
+const KNOWN: readonly { task: string; shard: RegExp; row: RegExp }[] = [
+  { task: 'older-word-not-sent-2512', shard: /:buildThreeTabs$/, row: /^t1 offline-earlier-word/ },
+  { task: 'settings-forms-name-their-base-2412', shard: /:buildThreeTabs$/, row: /^t2 (damage-types-(online|offline): the rows of both tabs stay|a row added on another device|a save of that screen keeps the row)/ },
+];
+export const known = (shard: string, why: string): string => { const k = KNOWN.find((x) => x.shard.test(shard) && x.row.test(why)); return k ? `KNOWN ${k.task}: ${why}` : why; };
+
+/** How many reasons a red step says, and how long one may be. */
+export const WHY_LINES = 6;
+export const HTTP_LINES = 6;
+export const LONG_LINES = 12;
+const WHY_CHARS = 400;
+/** One line a public log may hold: no colour codes, no address and no login, cut. */
+const line = (s: string) => s.replace(/https?:\/\/[^\s/"'«»)]+/g, '').replace(/[^\s"'«»()=:,;]+@[^\s"'«»()=:,;]+/g, '***').replace(/\u001b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim().slice(0, WHY_CHARS); // eslint-disable-line no-control-regex
+/** Why an evidence file is red, in the words of the walk: what countResults counts as a fail, each with the name of its row. */
+export function reasonsOf(json: unknown): string[] {
+  const out: string[] = [];
+  const nameOf = (r: any): string => String([r.name, r.id, r.flow, r.item, r.route, r.path, r.label, r.screen].find((x) => typeof x === 'string' || typeof x === 'number') ?? '');
+  const visit = (v: unknown, key: string, name: string): void => {
+    if (typeof v === 'string') { if (v.startsWith('FAIL')) out.push(line(`${name || key}: ${v}`)); return; }
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) {
+      if (key === 'pageErrors') for (const e of v) out.push(line(`page error: ${typeof e === 'string' ? e : JSON.stringify(e)}`));
+      for (const x of v) visit(x, key, name);
+      return;
+    }
+    const r = v as Record<string, unknown>; const own = nameOf(r) || name;
+    if (typeof r.result === 'string' && r.result.startsWith('FAIL')) out.push(line(`${own}: ${r.seen ?? r.note ?? r.why ?? r.result}`.slice(0, 200) + (r.flow && typeof r.text === 'string' ? ` | on the screen: ${r.text}` : '')));
+    if (r.error || r.err) out.push(line(`${own}: ${String(r.error || r.err)}`));
+    for (const [k, x] of Object.entries(r)) if (!/^(result|error|err)$/.test(k)) visit(x, k, own);
+  };
+  visit(json, '', '');
+  return [...new Set(out)];
+}
+
+/** What the server refused while the walk went on (the walks keep it as `http`): each answer once, with how many times. Ids are cut. */
+export function refusedOf(json: unknown): string[] {
+  const seen = new Map<string, number>();
+  const list = (json as { http?: unknown } | null)?.http;
+  for (const h of Array.isArray(list) ? list : []) {
+    if (typeof h !== 'string') continue;
+    const own = line(h.replace(/\?.*$/, '').replace(/[\w-]*\d[\w-]{7,}/g, '<id>')); seen.set(own, (seen.get(own) ?? 0) + 1);
+  }
+  return [...seen].map(([h, n]) => `${h} x${n}`);
+}
+
+/** The words a screen had to break because they are longer than their line (audit.ts): no red, but said, so that a person sees them. */
+export function longOf(json: unknown): string[] {
+  const out: string[] = [];
+  const visit = (v: unknown): void => {
+    if (typeof v === 'string') { if (/^(word-(long|narrow)|told) «/.test(v)) out.push(line(v)); return; }
+    if (!v || typeof v !== 'object') return;
+    const r = v as Record<string, unknown>;
+    if (/^word-(long|narrow)$/.test(String(r.kind))) { out.push(line(`${r.kind} «${r.a}» ${r.extra ?? ''}`)); return; }
+    for (const x of Object.values(r)) visit(x);
+  };
+  visit(json);
+  return [...new Set(out)];
+}
+
+/** The checks a walk could not make: said under a red step when nothing in it fell (a step with no PASS at all is red too). */
+export const openOf = (json: unknown): string[] => ((json as { checks?: any[] } | null)?.checks ?? (Array.isArray(json) ? json : []))
+  .filter((r: any) => /^(COULD-NOT-CHECK|CNC)/.test(String(r?.result ?? ''))).map((r: any) => line(`could not check ${r.name ?? ''}: ${r.seen ?? r.note ?? r.why ?? ''}`));
+
 /** What the runner gives a spec over the time playwright gives it: the start, the browser, the report. */
 const SPEC_MARGIN_MS = 300_000;
 const ms = (s: string) => Number(s.replaceAll('_', ''));
@@ -117,13 +186,15 @@ export function specLimit(shard: string): number {
 const stamps = (dir: string): Map<string, string> => new Map(!fs.existsSync(dir) ? [] : fs.readdirSync(dir).filter((f) => f.endsWith('.json') && !/^fresh\.json$|-state\.json$/.test(f)).map((f) => { const s = fs.statSync(path.join(dir, f), { bigint: true }); return [f, `${s.mtimeNs}:${s.size}`]; }));
 
 /** What the playwright report says: how many tests ran and passed, and how many did not. A skipped test is neither. */
-export function readReport(file: string): { passed: number; bad: number } {
+export function readReport(file: string): { passed: number; bad: number; threw?: string[] } {
   let json: { suites?: unknown[]; errors?: unknown[] };
   try { json = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { passed: 0, bad: 1 }; }
-  const out = { passed: 0, bad: (json.errors ?? []).length };
+  const out: { passed: number; bad: number; threw?: string[] } = { passed: 0, bad: (json.errors ?? []).length };
+  const threw = (e: any) => { const m = line(String(e?.message ?? '').split('\n').find((l) => l.trim()) ?? ''); if (m) (out.threw ??= []).push(m); };
+  for (const e of json.errors ?? []) threw(e);
   const visit = (s: any): void => {
     for (const x of s.suites ?? []) visit(x);
-    for (const spec of s.specs ?? []) for (const t of spec.tests ?? []) { if (t.status === 'expected') out.passed += 1; else if (t.status !== 'skipped') out.bad += 1; }
+    for (const spec of s.specs ?? []) for (const t of spec.tests ?? []) { if (t.status === 'expected') out.passed += 1; else if (t.status !== 'skipped') { out.bad += 1; for (const e of t.results?.at(-1)?.errors ?? []) threw(e); } }
   };
   visit(json);
   return out;
@@ -219,14 +290,14 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     return '';
   }
 
-  async function walk(s: Step, n: number, own: Record<string, string>, seen: { open: number; unknown: string[] }): Promise<Verdict> {
+  async function walk(s: Step, n: number, own: Record<string, string>, seen: { open: number; unknown: string[]; why: string[] }): Promise<Verdict> {
     const [folder, stem] = s.shard.split(':'); const script = SCRIPT_STEPS[s.shard];
     const name = `${n}-${stem}`; const report = at('logs', `${name}.report.json`);
     const stepWorld: Env = { ...world, ...own, KIT_WIDTHS: width, PASS_PW_OUT: at('pw', name) };
     if (g.lane === 'app' && !dry) {
       for (const c of APP_NETWORK) d.adb(c, stepWorld);
       await d.sleep(4000);
-      if (!s.keep) for (const c of APP_CLEAR) d.adb(c, stepWorld);
+      if (!s.keep) { for (const c of APP_CLEAR) d.adb(c, stepWorld); await d.sleep(3000); } // the old process is gone before the start
       d.adb(APP_START, stepWorld);
       await d.sleep(12_000);
     }
@@ -242,15 +313,19 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
       const css = [...r.out.matchAll(new RegExp(`KIT START ${s.shard} \\S+ dry ${widthLabel(w)} css (\\d+) `, 'g'))].map((m) => Number(m[1]));
       return r.status === 0 && css.length > 0 && (!w || css.every((c) => c === w)) ? 'DRY' : 'FAIL';
     }
-    const counts: Counts = { pass: 0, fail: 0, open: 0 };
+    const counts: Counts = { pass: 0, fail: 0, open: 0 }; const open: string[] = [];
     for (const [f, stamp] of stamps(base)) {
       if (before.get(f) === stamp) continue;
-      let c: Counts; try { c = countResults(JSON.parse(fs.readFileSync(path.join(base, f), 'utf8'))); } catch { c = { pass: 0, fail: 1, open: 0 }; }
+      let c: Counts; try { const json = JSON.parse(fs.readFileSync(path.join(base, f), 'utf8')); c = countResults(json); seen.why.push(...reasonsOf(json)); open.push(...openOf(json)); seen.long.push(...longOf(json)); seen.http.push(...refusedOf(json)); } catch { c = { pass: 0, fail: 1, open: 0 }; seen.why.push(`${f} is no JSON`); }
       if (c.unknown) seen.unknown.push(f);
       counts.pass += c.pass; counts.fail += c.fail; counts.open += c.open;
     }
     seen.open = counts.open;
-    return judge({ status: r.status, report: script ? null : readReport(report), counts });
+    const said = script ? null : readReport(report);
+    seen.why.unshift(...(said?.threw ?? []));
+    if (r.status !== 0 && !seen.why.length) seen.why.push(line(/^.*Error.*$/m.exec(r.out)?.[0] ?? `the process ended with ${r.status}`));
+    if (!seen.why.length) seen.why.push(...open);
+    return judge({ status: r.status, report: said, counts });
   }
 
   const result: GroupResult = { id: g.id, width, steps: [] };
@@ -258,14 +333,17 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     const from = d.now();
     const { env: own, missing } = fill(s.env, gave);
     const why = blockedBy(s, missing);
-    const seen = { open: 0, unknown: [] as string[] };
+    const seen = { open: 0, unknown: [] as string[], why: [] as string[], long: [] as string[], http: [] as string[] };
     let verdict: Verdict = 'NOT RUN';
-    if (!why) try { verdict = await walk(s, i + 1, own, seen); } catch (e: any) { verdict = 'FAIL'; log(`${i + 1}-stopped`, String(e?.stack ?? e)); }
+    if (!why) try { verdict = await walk(s, i + 1, own, seen); } catch (e: any) { verdict = 'FAIL'; seen.why.unshift(line(String(e?.message ?? e))); log(`${i + 1}-stopped`, String(e?.stack ?? e)); }
     for (const f of stateOf(s).writes) { if (verdict === 'PASS') lost.delete(f); else lost.add(f); }
     const seconds = Math.round((d.now() - from) / 1000);
     result.steps.push({ shard: s.shard, env: s.env, verdict, seconds, open: seen.open });
     fs.writeFileSync(at('result.json'), JSON.stringify(result, null, 1));
     d.say(`GROUP ${g.id} ${width} STEP ${i + 1}/${g.steps.length} ${s.shard} ${stepEnv(s)} ${verdict} ${seconds}${why ? ` ${why}` : ''}${seen.unknown.length ? ` no result in ${seen.unknown.join(', ')}` : ''}`);
+    if (verdict === 'FAIL') for (const [k, w] of seen.why.slice(0, WHY_LINES).entries()) d.say(`GROUP ${g.id} ${width} WHY ${i + 1}.${k + 1} ${known(s.shard, w)}`);
+    if (verdict === 'FAIL') for (const [k, h] of [...new Set(seen.http)].slice(0, HTTP_LINES).entries()) d.say(`GROUP ${g.id} ${width} HTTP ${i + 1}.${k + 1} ${h}`);
+    for (const [k, w] of [...new Set(seen.long)].slice(0, LONG_LINES).entries()) d.say(`GROUP ${g.id} ${width} LONG ${i + 1}.${k + 1} ${w}`);
   }
   const good = result.steps.filter((s) => s.verdict === (dry ? 'DRY' : 'PASS')).length;
   const ok = good === g.steps.length && good > 0; const open = result.steps.reduce((n, s) => n + s.open, 0);

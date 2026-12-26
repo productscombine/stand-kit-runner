@@ -64,7 +64,9 @@ test('p14apk-new ' + WHAT, { tag: ['@screens-clients', '@screens-orders', '@app-
     // (E) demo: is this a demo build? static look at the APK bundle (no demo pair is typed: a store pair is typed by its owner alone)
     const apk = APK;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b5full-unz-')).replace(/\\/g, '/');
-    execFileSync(path.join(process.env.SystemRoot || '', 'System32', 'tar.exe'), ['-xf', apk, '-C', dir], { timeout: 120000 });
+    // an APK is a zip: Windows reads it with its own tar, a GitHub machine with unzip
+    if (process.platform === 'win32') execFileSync(path.join(process.env.SystemRoot || '', 'System32', 'tar.exe'), ['-xf', apk, '-C', dir], { timeout: 120000 });
+    else execFileSync('unzip', ['-q', apk, '-d', dir], { timeout: 120000 });
     const hits: string[] = []; const walk = (d: string) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const fp = d + '/' + f.name; if (f.isDirectory()) walk(fp); else if (/\.(js|html|json)$/.test(f.name) && fs.statSync(fp).size < 6e6) { const t = fs.readFileSync(fp, 'utf8'); if (t.includes('izzi.demo.active')) hits.push(fp.replace(dir, '') + ' (demo marker)'); if (/Выйти из демо/.test(t)) hits.push(fp.replace(dir, '') + ' (Выйти из демо)'); } } };
     walk(dir); out.demoHits = hits.slice(0, 10);
     chk('the stage APK bundle carries the demo code (izzi.demo.active)', hits.length > 0, hits.slice(0, 4).join(' ; ') || 'no demo marker in the bundle');
