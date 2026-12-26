@@ -13,14 +13,20 @@ it here, the next copy replaces the whole tree. Each commit names the source com
 | `web` | 10 | a spec `ntwalk-*` | Chromium |
 | `app` | 20 | a spec `ntwalk-*` | the app in an Android emulator |
 | `ios` | 5 | a spec `ntwalk-*` | the app in an iOS simulator |
-| `release-web` | 34 | a group of `tests/stand-pass/release/groups.ts` at one width (own, 320, 412): 102 units | Chrome and WebKit |
-| `release-app` | 14 | the same, 42 units | the app in an Android emulator |
+| `release-web` | 40 | a group of `tests/stand-pass/release/groups.ts` at one width (own, 320, 412): 144 units | Chrome and WebKit |
+| `release-app` | 20 | the same, 63 units | the app in an Android emulator |
 
 A release job walks its units one after another by `tests/stand-pass/release/group.ts`: each makes a studio of its own and keeps a
 folder of its own. The report names each unit and each step with its verdict and seconds.
 
 A start may name some lanes (the input `lanes`, for example `release-web,release-app`, a comma and no space). The verdict of such a
 run says PART when all it walked passed, never GREEN: only a run of all lanes is a verdict on the build.
+
+A start may also name specs (the input `only`, for example `ntwalk-x,ntwalk-y`, with `lanes` of `web,app,ios`). The first job reads the
+list and refuses a stem that is no spec of this copy, one that cannot run on a named lane, or more than 20 jobs, before any other job
+starts. Then each lane runs one job per spec, each with a studio of its own. The verdict names each spec with its lane and PASS, FAIL,
+NOT RUN or «could not check» (it stopped at a step only the native shell can take, or left nothing that says it was whole), and its word
+is PART or RED, never GREEN. Such runs start from branches `pass-<name>`, copies of a commit that is not merged; they come and go.
 
 The walks do not run from this repository alone. Their helpers, the app builds and the stand's keys are fetched at run time
 with a key only this repository's settings hold (`STAND_INPUTS_URL`, `STAND_INPUTS_KEY`). A pull request starts nothing,

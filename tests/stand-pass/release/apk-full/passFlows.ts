@@ -14,6 +14,8 @@ import { openWebView, signInNative, signOutNative, sessionEmail, devShot, adbFac
 import { loginViaUi } from './loginViaUi';
 import { DIR, W, env, pairCred, freshCred, ADB, SER } from './common';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService';
+import { leavePrintScreen, pressBack } from '../../backKey';
 
 const OW = pairCred('ntowner2');
 const S2 = pairCred('seat2-cred');
@@ -123,8 +125,7 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
     });
     await flow('order', async () => {
       const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill('Мойка');
-      await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-      await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+      await pickService(p);
       raw.classChips = (await txt(p)).match(/Класс[^.]{0,120}/)?.[0] ?? null;
       await snap('wizard-svc');
       await p.getByRole('button', { name: 'Далее' }).click();
@@ -171,8 +172,8 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
       const topAct = () => (adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=[^\n]*/)?.[0] ?? '').slice(0, 140);
       await p.waitForTimeout(3000); raw.printTop = topAct(); await snap('print-screen');
       // build 5: Back on a print screen whose preview is not loaded yet is ignored or crashes printspooler; wait first, repeat once
-      for (let k = 0; k < 3 && /printspooler/.test(k ? topAct() : raw.printTop); k++) { await p.waitForTimeout(7000); adb('shell', 'input', 'keyevent', '4'); await p.waitForTimeout(3000); }
-      raw.afterPrintTop = topAct(); save();
+      const left = await leavePrintScreen(adb, (ms) => p.waitForTimeout(ms), topAct);
+      raw.afterPrintTop = left.top; raw.printBacks = left.presses; save();
       if (!/pw\.izzi\.crm/.test(raw.afterPrintTop)) throw new Error('the app is not on top after closing the print screen: ' + raw.afterPrintTop);
       const signed = p.waitForResponse((r) => r.url().includes('/api/v1/order-docs/sign') && r.ok(), { timeout: 120000 });
       await p.getByLabel('Файл подписанного договора').setInputFiles({ name: 'signed.jpg', mimeType: 'image/jpeg', buffer: J });
@@ -405,13 +406,13 @@ test('p13a ' + TAG, { tag: ['@screens-orders', '@app-order-documents', '@screens
         raw.serverAfter = s; chk('001 server: carClassPrices true, carClassWindowAt set', s.carClassPrices === true && !!s.carClassWindowAt, JSON.stringify(s));
       } else {
         if (CASE === '002') await dlg.getByRole('button', { name: 'Позже' }).click();
-        else if (CASE === '003b') adb('shell', 'input', 'keyevent', '4');
+        else if (CASE === '003b') raw.back = await pressBack(adb, (ms) => p.waitForTimeout(ms));
         // run 2: a REAL touch (adb input tap) on the dimmed area above the window: device px (540, 400) = CSS y ~128, window top ~287
         else if (CASE === '003u') { raw.touchAt = 'adb input tap 540 400 (device px)'; raw.dlgBoxBeforeTouch = await dlg.boundingBox().catch(() => null); adb('shell', 'input', 'tap', '540', '400'); }
         else { const vp = await p.evaluate(() => [window.innerWidth, window.innerHeight]); await p.mouse.click(Math.round(vp[0] / 2), 30); }
         await p.waitForTimeout(3500);
         const url = new URL(p.url()).pathname; await snap('after');
-        chk(CASE + ' window closed', !(await dlg.isVisible().catch(() => false)), (await txt(p)).slice(0, 120));
+        chk(CASE + ' window closed', !(await dlg.isVisible().catch(() => false)), (raw.back ? JSON.stringify(raw.back) + ' ' : '') + (await txt(p)).slice(0, 120));
         chk(CASE + ' URL unchanged, no navigation', url === startUrl, url + ' vs ' + startUrl);
         chk(CASE + ' app still open (back key did not leave the app)', (adb('shell', 'pidof', 'pw.izzi.crm.staging').trim().length > 0) && /pw\.izzi\.crm/.test(adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity[^\n]*/)?.[0] ?? adb('shell', 'dumpsys', 'activity', 'activities').match(/mResumedActivity[^\n]*/)?.[0] ?? ''), 'pid + resumed activity');
         await p.waitForTimeout(4000); await reloadCheck(CASE + ' window not back after reload');

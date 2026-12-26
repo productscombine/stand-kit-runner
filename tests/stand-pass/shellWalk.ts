@@ -34,6 +34,22 @@ export const shown = async (p: Page, text: string | RegExp, ms = 0): Promise<boo
 };
 
 /**
+ * The app shows the login form at once and up to 3 s later loads the page anew at /login (AuthContext reloadToLogin): a page opened
+ * in between is taken away again. A mark on the window goes with that load; no load in 8 s = it came before the mark.
+ */
+export async function afterSignOut(p: Page, tries = 16): Promise<string> {
+  await p.evaluate(() => { (window as any).__standOut = 1; }).catch(() => {});
+  for (let i = 0; i < tries; i++) {
+    await p.waitForTimeout(500);
+    if ((await p.evaluate(() => (window as any).__standOut === 1).catch(() => true)) === false) {
+      await p.getByPlaceholder('Логин').waitFor({ timeout: 20_000 }).catch(() => {});
+      return 'loaded anew';
+    }
+  }
+  return 'no new load seen';
+}
+
+/**
  * One SIGNED-OUT walk (invite, recovery, the outer wildcard): the recorder of orderWalk with no sign-in. Same evidence
  * (<out>/<id>.json, w-<id>-*.png), same verdicts: FAIL or NEED ends it red, and a walk that checked nothing is red.
  * On the app WebView (kit.ts isNative) its size and storage are the app's, left as they are, and a held session is signed
@@ -65,7 +81,9 @@ export async function outWalk(p: Page, id: string, body: (w: Walk) => Promise<vo
     // signed out is the walk's start: the app WebView may hold the account of an earlier walk, so it signs out by its own form
     if (isNative(p) && !(await p.getByPlaceholder('Логин').isVisible().catch(() => false))) {
       const o = await signOutNative(p);
+      if (!o.ok) throw new Error(`${id}: the walk starts signed out, the sign-out did not end: ${o.note}`);
       w.note('the app held a session: signed out first', o.note);
+      w.note('the page of the sign-out', await afterSignOut(p));
     }
     await body(w);
   } catch (e) {

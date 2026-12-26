@@ -14,6 +14,7 @@ import { signInNative, dismissNotices } from './android';
 import { go, type Walk } from './ordersWalk';
 import { dropOwnOrder } from './shellWalk';
 import { p77Check, p77Verdict, type P77Result } from './p77Verdict';
+import { pickService } from './pickService';
 const raw: any = { steps: [] };
 const txt = async (p: Page) => (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
 const btns = (p: Page) => p.getByRole('button').evaluateAll((e) => e.map((x) => (x.getAttribute('aria-label') || x.textContent || '').trim().slice(0, 30)).filter(Boolean)).catch(() => []);
@@ -70,8 +71,7 @@ test('p77v video', async ({ app: p }) => {
   const svc = p.getByPlaceholder('Найти услугу или комплекс');
   await need('the order wizard opens on the service step', await svc.waitFor({ timeout: 30_000 }).then(() => true, () => false), (await txt(p)).slice(0, 300));
   await svc.click(); await svc.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click({ timeout: 15_000 });
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10_000 });
+  await pickService(p);
   const create = p.getByRole('button', { name: 'Создать заказ' });
   for (let i = 0; i < 9 && !(await create.isVisible().catch(() => false)); i++) { await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
   await need('the wizard reaches «Создать заказ»', await create.isVisible().catch(() => false), (await txt(p)).slice(0, 300));

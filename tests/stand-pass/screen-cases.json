@@ -1145,6 +1145,45 @@
         "android": "native-only: file-pick: a file input opens the Android file chooser (WebChromeClient.onShowFileChooser); setInputFiles over CDP hands the WebView a path on the host, which the device cannot read (lacks: adb push of the file to the device, then the pick through the system chooser (adb input taps) or DOM.setFileInputFiles with the pushed device path, proven on the emulator)"
       },
       "walks": "SET-APP-001E: «Приложение» blocks; brand colour saved, holds, saved back; a small logo put and removed when none"
+    },
+    {
+      "id": "cli-wizard",
+      "spec": "ntwalk-cli-wizard.spec.ts",
+      "title": "cli-wizard web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-NEW-001E (1.5): owner, the new client by its four steps, the keyboard over the fields (iPhone), «Сохранить» pressed twice: one client on the server, the sheet stays"
+    },
+    {
+      "id": "cli-touch",
+      "spec": "ntwalk-cli-touch.spec.ts",
+      "title": "cli-touch web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-TOUCH-001E (1.5): owner, a door pressed twice (the open view of orders, «Запланировать звонок», «Дозвонились») keeps its sheet, one press beside closes it; the line of steps of a lead: words apart, a finger moves it (iPhone)"
+    },
+    {
+      "id": "cli-offline-kill",
+      "spec": "ntwalk-cli-offline-kill.spec.ts",
+      "title": "cli-offline-kill web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "CLI-ZERO-001E (1.5): owner, no way to the server: a planned call, a second car and a tick survive the kill of the app and reach the server"
     }
   ],
   "screens": {
@@ -1190,7 +1229,9 @@
     ],
     "src/app/components/clients/ClientDetails.tsx": [
       "cli-detail",
-      "cli-detail-bad"
+      "cli-detail-bad",
+      "cli-touch",
+      "cli-offline-kill"
     ],
     "src/app/components/clients/ClientFunnelBlock.tsx": [
       "cli-detail"
@@ -1207,7 +1248,8 @@
       "cli-list-seat2"
     ],
     "src/app/components/clients/CreateClient.tsx": [
-      "p77-web"
+      "p77-web",
+      "cli-wizard"
     ],
     "src/app/components/clients/DeletedClientCard.tsx": [
       "cli-detail",
