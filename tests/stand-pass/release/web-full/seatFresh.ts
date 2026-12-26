@@ -3,6 +3,7 @@
 // node --env-file=<.env.local> tests/stand-pass/release/web-full/seatFresh.ts <fresh id>   -> <fresh dir>/seat2-cred.json
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import '../kitFetch.ts';
 import { freshDir, freshAccount } from '../accounts.ts';
 import { recordMade, seedNames } from '../groups.ts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';

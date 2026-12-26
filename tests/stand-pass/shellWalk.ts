@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { type Page } from '@playwright/test';
 import { bodyText, buttons, go, nativeStop, type Check, type Walk } from './ordersWalk';
 import { signOutNative } from './android';
-import { isNative, NativeOnlyStop, webFrame } from './kit';
+import { appGoto, isNative, NativeOnlyStop, webFrame } from './kit';
 import { evidence } from './standPass';
 
 export const BASIS_P12 = 'Expected read from the code at e6f3add3c (part12-cases.md, tester 2049); TZ auth, onboarding, notifications, studio, settings sections are drafts: a FAIL is a finding, not a fix target';
@@ -32,6 +32,22 @@ export const shown = async (p: Page, text: string | RegExp, ms = 0): Promise<boo
   if (ms) return l.waitFor({ timeout: ms }).then(() => true, () => false);
   return l.isVisible().catch(() => false);
 };
+
+/**
+ * The app shows the login form at once and up to 3 s later loads the page anew at /login (AuthContext reloadToLogin): a page opened
+ * in between is taken away again. A mark on the window goes with that load; no load in 8 s = it came before the mark.
+ */
+export async function afterSignOut(p: Page, tries = 16): Promise<string> {
+  await p.evaluate(() => { (window as any).__standOut = 1; }).catch(() => {});
+  for (let i = 0; i < tries; i++) {
+    await p.waitForTimeout(500);
+    if ((await p.evaluate(() => (window as any).__standOut === 1).catch(() => true)) === false) {
+      await p.getByPlaceholder('Логин').waitFor({ timeout: 20_000 }).catch(() => {});
+      return 'loaded anew';
+    }
+  }
+  return 'no new load seen';
+}
 
 /**
  * One SIGNED-OUT walk (invite, recovery, the outer wildcard): the recorder of orderWalk with no sign-in. Same evidence
@@ -65,7 +81,9 @@ export async function outWalk(p: Page, id: string, body: (w: Walk) => Promise<vo
     // signed out is the walk's start: the app WebView may hold the account of an earlier walk, so it signs out by its own form
     if (isNative(p) && !(await p.getByPlaceholder('Логин').isVisible().catch(() => false))) {
       const o = await signOutNative(p);
+      if (!o.ok) throw new Error(`${id}: the walk starts signed out, the sign-out did not end: ${o.note}`);
       w.note('the app held a session: signed out first', o.note);
+      w.note('the page of the sign-out', await afterSignOut(p));
     }
     await body(w);
   } catch (e) {
@@ -82,14 +100,30 @@ export async function outWalk(p: Page, id: string, body: (w: Walk) => Promise<vo
 /** The invite token the lead issued for a pair studio (STAND_PASS_INVITE), or null: the walk never creates one. */
 export const issuedInvite = (env = process.env): string | null => (env.STAND_PASS_INVITE ?? '').trim() || null;
 
+/** Opens a page of a signed-out app and stays on it: the app that has just found no session loads /login anew over any page opened
+ *  meanwhile (AuthContext reloadToLogin), so a page that was taken away is opened again. Returns the path it ended on. */
+export async function openSignedOut(p: Page, to: string, tries = 3): Promise<string> {
+  const path = to.split('?')[0];
+  for (let i = 0; i < tries; i++) {
+    await appGoto(p, to);
+    let held = true;
+    for (let k = 0; held && k < 8; k++) { await p.waitForTimeout(500); held = here(p).split('?')[0] === path; } // the load over it comes within 3 s
+    if (held) break;
+  }
+  return here(p);
+}
+
 /** The ⋮ menu of the order card (OrderDetails: a Radix trigger, so aria-haspopup="menu"); returns whether it opened. */
 async function orderMenu(w: Walk, orderId: string): Promise<boolean> {
   const p = w.p;
   if (here(p) !== `/orders/${orderId}`) await go(p, `/orders/${orderId}`, 3000);
   const t = p.locator('button[aria-haspopup="menu"]').first();
-  if (!(await t.isVisible().catch(() => false))) return false;
-  await t.click().catch(() => {}); await p.waitForTimeout(600);
-  return true;
+  if (!(await t.waitFor({ timeout: 15_000 }).then(() => true, () => false))) return false; // the card draws its menu after the order is read
+  for (let i = 0; i < 2; i++) { // a press on a card still being drawn opens nothing: once more
+    await t.click().catch(() => {});
+    if (await p.getByRole('menuitem').first().waitFor({ timeout: 4000 }).then(() => true, () => false)) return true;
+  }
+  return false;
 }
 
 /** Cancels the walk's OWN order as «Клиент отменил» (never the shared p77 order): the cancel dialog of OrderDetails. */
@@ -103,8 +137,9 @@ export async function cancelOwnOrder(w: Walk, orderId: string): Promise<boolean>
   if (await kind.isVisible().catch(() => false)) await kind.click();
   await p.getByPlaceholder('Причина отмены (необязательно)').fill('T12 walk').catch(() => {});
   await p.getByRole('alertdialog').getByRole('button', { name: 'Отменить заказ' }).click().catch(() => {});
-  await p.waitForTimeout(3000);
-  return true;
+  // the server's word closes the dialog and may take longer than a fixed pause: a page opened before it still shows a live order
+  for (let i = 0; i < 60; i++) { if (!(await p.getByRole('alertdialog').first().isVisible().catch(() => false))) return true; await p.waitForTimeout(500); }
+  return false;
 }
 
 /** Removes the walk's OWN order («Удалить заказ», «Удалить»): a red run's order too, so the pair keeps no T12 order. */

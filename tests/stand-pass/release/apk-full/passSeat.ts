@@ -1,6 +1,7 @@
 // pass-1-3-4597-web, CLS-WIN-005E precondition: a second seat (role as the server gives a new staff seat) in a FRESH studio whose
 // owner has not answered the car-class window. Owner adds a staff seat and its invite; a new throwaway login registers and accepts.
 // node --experimental-strip-types passSeat.ts <fresh id>   -> <fresh dir>/seat2-cred.json
+import '../kitFetch.ts';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { env as E, freshCred, freshDir } from './common.ts';
