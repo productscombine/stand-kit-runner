@@ -10,6 +10,7 @@ import { openWebView, signInNative, dismissNotices, adb } from './android';
 import { outDir } from '../../standPass';
 import { account } from '../accounts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService';
 
 export const HOSTS = standHosts(process.env);
 export const W = `${HOSTS.api}/api/v1`;
@@ -30,6 +31,7 @@ export const shot = (p: Page, n: string) => p.screenshot({ path: path.join(DIR, 
 export const J = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64');
 
 // ---- server reads (node side, never held by the faults of the page) ----
+export const envOfStand = (): Record<string, string> => envFile();
 const envFile = (): Record<string, string> => Object.fromEntries(fs.readFileSync(process.env.STAND_PASS_ENV || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.env.local'), 'utf8').split(/\r?\n/).filter((l) => /^STAGING_SUPABASE_(URL|ANON_KEY)=/.test(l)).map((l) => [l.split('=')[0], l.slice(l.indexOf('=') + 1).replace(/^["']|["']$/g, '')]));
 export const api = { H: {} as Record<string, string>, userId: '' };
 export async function auth() {
@@ -142,8 +144,7 @@ export async function makeOrder(p: Page, o: { noWait?: boolean } = {}) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }).catch(async () => { await p.getByRole('button', { name: 'Далее' }).click(); await s.waitFor({ timeout: 30000 }); }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   let picked = false;
   for (let k = 0; k < 9; k++) {
     const nw = p.getByText('Не готов ждать', { exact: true }).first();

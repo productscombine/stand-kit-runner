@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir, accountsDir, ENV_FILE, API } from './standEnv';
 import { fileURLToPath } from 'node:url';
+import { takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_NEW || 'blacklist';
@@ -304,5 +305,7 @@ test('p14new ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-orders'
     else chk('signed photo attached: the act is «Оформлен»/signed on the server', 'CNC', 'no file input «Файл акта выдачи» on the screen after compose: ' + t3.slice(0, 200));
     await ctx.close();
   }
+  // a part of the app asked for while this walk holds the air off cannot load: that is the walk's own act
+  takeAirErrors(out, WHAT === 'offline' || WHAT === 'offphoto');
   out.endedAt = new Date().toISOString(); save();
 });
