@@ -21,6 +21,20 @@ export function parseWidths(text: string | undefined = process.env.KIT_WIDTHS): 
   return [...new Set(out)];
 }
 
+/**
+ * The widths of a walk that sets them ITSELF (`all`): at a loop width that one alone, on its own run the ones the loop does not
+ * have. Each group is run at own, 320 and 412, so each width is walked once and not three times. A run with no KIT_WIDTHS, or with a
+ * list of the walk's own (P16_WIDTHS and the like), walks all of them.
+ */
+export function walkWidths(all: readonly number[], text: string | undefined = process.env.KIT_WIDTHS): number[] {
+  if (!text?.trim()) return [...all];
+  const ask = parseWidths(text);
+  const loop = ask.filter((w) => all.includes(w));
+  const own = ask.includes(0) ? all.filter((w) => !KIT_WIDTHS.includes(w)) : [];
+  const out = all.filter((w) => loop.includes(w) || own.includes(w));
+  return out.length ? out : [...all];
+}
+
 /** The evidence folder of a width: the base folder for its own width, <base>/w<width> for a loop width. */
 export const widthDir = (base: string, w: number): string => (w ? path.join(base, widthLabel(w)) : base);
 

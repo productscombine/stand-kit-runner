@@ -9,6 +9,7 @@ import path from 'node:path';
 import { openWebView, signInNative, dismissNotices, adb } from './android';
 import { loginViaUi } from './loginViaUi';
 import { DIR, W, env, HOSTS, pairCred } from './common';
+import { pickService } from '../../pickService';
 
 const CRED = pairCred('ntowner2');
 const out: any = { startedAt: new Date().toISOString(), checks: [], notes: [], http: [], pageErrors: [] };
@@ -48,8 +49,7 @@ async function makeOrder(p: Page) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   for (let k = 0; k < 9; k++) {
     if (await p.getByRole('button', { name: 'Создать заказ' }).isVisible().catch(() => false)) break;
     await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200);
