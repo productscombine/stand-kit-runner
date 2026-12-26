@@ -3,14 +3,14 @@
 // clientAnchors.ts (stand-walks-client-card-1912): its search field is the anchor that it opened. A seat with no clients
 // right gets the no-access screen (LIST_NO_ACCESS) in place of the list: that is noted, and the list part is not walked.
 import { test } from './kit';
-import { sharedClient } from './standPass';
+import { sharedSeatClient } from './standPass';
 import { orderWalk, pairSeat2, buttons, RAW_TEXT, clientsNoAccess } from './ordersWalk';
 import { BASIS_P9, openClientList } from './clientsWalk';
 import { LIST_ADD, LIST_NO_ACCESS, LIST_NOTHING_FOUND, LIST_SEARCH } from './clientAnchors';
 
 test('cli-list-seat2 web', async ({ app: p }) => {
   test.setTimeout(300_000);
-  const client = sharedClient('cli-list-seat2');
+  const client = sharedSeatClient('cli-list-seat2');
   await orderWalk(p, 'cli-list-seat2', pairSeat2(), async (w) => {
     const listed = await openClientList(p);
     let t = await w.text();
