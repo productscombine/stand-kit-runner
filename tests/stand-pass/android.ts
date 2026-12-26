@@ -4,6 +4,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { appUp } from './appStart';
 import { leaveAccount } from './leaveAccount';
 import { adbPath } from './standPass';
 
@@ -44,8 +45,7 @@ export async function openWebView(): Promise<{ browser: Browser; ctx: BrowserCon
   let url = `http://127.0.0.1:${PORT}`;
   if (process.env.P58_CDP_URL) url = process.env.P58_CDP_URL;
   else {
-    const pid = adb('shell', `pidof ${PKG}`).trim().split(/\s+/)[0];
-    if (!pid) throw new Error('NO-PROCESS: ' + PKG + ' is not running (start it: adb shell am start -n ' + PKG + '/' + ACTIVITY + ')');
+    const pid = await appUp(adb, { pkg: PKG, activity: ACTIVITY });
     adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
   }
   // noDefaults: Playwright leaves the WebView's own settings (downloads, focus, media emulation) alone
@@ -120,6 +120,8 @@ export async function signOutNative(p: Page): Promise<{ ok: boolean; dialog: boo
   await p.waitForTimeout(2500); await dismissNotices(p); await skipIntro(p);
   const btn = p.getByRole('button', { name: /Выйти из аккаунта/ }).first();
   if (!(await btn.isVisible().catch(() => false))) { await btn.scrollIntoViewIfNeeded().catch(() => {}); }
+  // nobody signed in: /settings leads to the login form, nothing is left to sign out (ios/signin.ts says the same)
+  if (!(await btn.isVisible().catch(() => false)) && await p.getByPlaceholder('Логин').isVisible().catch(() => false)) return { ok: true, dialog: false, note: 'signed out already' };
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: 'no «Выйти из аккаунта» button on /settings: ' + (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
   await btn.click();
   const { ok: out, dialog } = await leaveAccount(p);

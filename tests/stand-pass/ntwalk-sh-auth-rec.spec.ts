@@ -6,7 +6,12 @@ import { outWalk, shown } from './shellWalk';
 test('sh-auth-rec web', async ({ app: p }) => {
   test.setTimeout(120_000);
   await outWalk(p, 'sh-auth-rec', async (w) => {
-    await appGoto(p, '/auth/recovery');
+    // The app, signed out, may load /login anew within some seconds of its start and take the page away: opened once more then.
+    for (let i = 0; i < 2; i++) {
+      await appGoto(p, '/auth/recovery').catch(() => {});
+      await p.waitForTimeout(4000);
+      if (new URL(p.url()).pathname === '/auth/recovery') break;
+    }
     await w.ok('title «Смена пароля»', await shown(p, 'Смена пароля', 20_000));
     await w.ok('stale link: «Ссылка недействительна или истекла»', await shown(p, /Ссылка недействительна или истекла/, 20_000));
     await w.ok('stale link: no new password field', !(await p.getByPlaceholder('Новый пароль (минимум 8 символов)').isVisible().catch(() => false)));

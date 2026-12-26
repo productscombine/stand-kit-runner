@@ -83,7 +83,7 @@ test('passTitles ' + ENG, { tag: ['@screens-clients'] }, async ({ page: p }) => 
   await go(p, '/clients?blacklist=1', 4000); await look('4', 'Чёрный список', all, oneLine);
   await go(p, '/clients/create'); await look('7', 'Новый клиент', all, whole);
   await p.setViewportSize({ width: 360, height: 812 });
-  await go(p, '/clients/' + id.live, 4000); await look('9', LONG.lastName, all, (m) => m.boxRight <= m.vw && m.under.length === 0 && m.lines <= 2);
+  await go(p, '/clients/' + id.live, 4000); await look('9', LONG.lastName, all, (m) => m.boxRight <= m.vw && m.under.length === 0 && m.lines <= 3); // r14-13 (N-08): the card title takes up to 3 lines beside the menu
   await p.setViewportSize({ width: 360, height: 812 });
   const edit = p.getByRole('button', { name: /Редактировать|Изменить/ }).first();
   if (!(await edit.isVisible().catch(() => false))) { await p.locator('button[aria-haspopup="menu"]').first().click().catch(() => {}); await p.waitForTimeout(800); await p.getByRole('menuitem', { name: /Редактировать|Изменить/ }).first().click().catch(() => {}); }

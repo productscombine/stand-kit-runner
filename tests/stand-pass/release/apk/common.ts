@@ -10,6 +10,8 @@ import { openWebView, signInNative, dismissNotices, adb } from './android';
 import { outDir } from '../../standPass';
 import { account } from '../accounts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService';
+import { actLine } from '../inspectionEnd';
 
 export const HOSTS = standHosts(process.env);
 export const W = `${HOSTS.api}/api/v1`;
@@ -27,9 +29,11 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const push = (p: Page, u: string) => p.evaluate((x) => { window.history.pushState({}, '', x); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, u);
 export const go = async (p: Page, u: string, ms = 2500) => { await push(p, u); await p.waitForTimeout(ms); await dismissNotices(p); };
 export const shot = (p: Page, n: string) => p.screenshot({ path: path.join(DIR, `w-apk-${file}-${n}.png`) }).catch(() => {});
-export const J = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64');
+import { J } from '../samplePhoto';
+export { J };
 
 // ---- server reads (node side, never held by the faults of the page) ----
+export const envOfStand = (): Record<string, string> => envFile();
 const envFile = (): Record<string, string> => Object.fromEntries(fs.readFileSync(process.env.STAND_PASS_ENV || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.env.local'), 'utf8').split(/\r?\n/).filter((l) => /^STAGING_SUPABASE_(URL|ANON_KEY)=/.test(l)).map((l) => [l.split('=')[0], l.slice(l.indexOf('=') + 1).replace(/^["']|["']$/g, '')]));
 export const api = { H: {} as Record<string, string>, userId: '' };
 export async function auth() {
@@ -42,18 +46,21 @@ export const liveDocs = async (oid: string, type: string) => (await allDocs(oid)
 export async function waitDoc(p: Page, oid: string, type: string, status: string, secs = 150) {
   let d: any[] = [];
   for (let t = 0; t < secs; t += 3) { d = await liveDocs(oid, type); if (d.some((x) => x.status === status)) break; await p.waitForTimeout(3000); }
+  if (!d.some((x) => x.status === status)) unmet.set(d, ` after ${secs} s, uploads asked ${F.puts}, the app said [${said.slice(-5).join('; ') || 'nothing'}]`);
   return d;
 }
-export const brief = (d: any[]) => JSON.stringify(d.map((x) => `${x.type}:${x.status}:${x.number}`));
+/** What the app itself said of its papers (its document journal), and a wait that ended with no paper: told beside the paper it waited for. */
+const said: string[] = []; const unmet = new WeakMap<any[], string>();
+export const brief = (d: any[]) => JSON.stringify(d.map((x) => `${x.type}:${x.status}:${x.number}`)) + (unmet.get(d) ?? '');
 
 // ---- faults made by the test ----
-export const F = { failList: false, slowList: 0, refusePrint: false, refuseCreate: false, failPrint: 0, failedPrints: 0, slowPrint: 0, slowPut: 0, held: null as Promise<void> | null, heldPuts: 0, listReads: 0, puts: 0 };
+export const F = { failList: false, slowList: 0, refusePrint: false, refuseCreate: false, failPrint: 0, failedPrints: 0, slowPrint: 0, slowPut: 0, held: null as Promise<void> | null, heldPuts: 0, listReads: 0, listDone: 0, puts: 0 };
 let releaseFn = () => {};
 export const release = () => releaseFn();
 export const holdPut = () => { F.heldPuts = 0; F.held = new Promise<void>((res) => { releaseFn = () => { F.held = null; res(); }; }); };
 export const healAll = () => { F.slowList = 0; F.refusePrint = false; F.refuseCreate = false; F.failPrint = 0; F.slowPrint = 0; F.slowPut = 0; releaseFn(); F.failList = false; };
 export async function faults(p: Page) {
-  await p.route(/\/api\/v1\/order\/[^/?]+\/documents(\?.*)?$/, async (route) => { if (route.request().method() === 'GET') { F.listReads++; if (F.slowList) await sleep(F.slowList); if (F.failList) { await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"error":"internal_error"}' }); return; } } await route.continue().catch(() => {}); });
+  await p.route(/\/api\/v1\/order\/[^/?]+\/documents(\?.*)?$/, async (route) => { if (route.request().method() === 'GET') { F.listReads++; if (F.slowList) await sleep(F.slowList); if (F.failList) { await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"error":"internal_error"}' }); F.listDone++; return; } await route.continue().catch(() => {}); F.listDone++; return; } await route.continue().catch(() => {}); });
   await p.route(/\/api\/v1\/order-docs\/create$/, async (route) => {
     if (route.request().method() === 'POST' && F.refuseCreate) { F.failedPrints++; await route.fulfill({ status: 400, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"error":"bad_body"}' }); return; }
     await route.continue().catch(() => {});
@@ -101,6 +108,7 @@ export async function openApp(o: { routes?: boolean } = {}) {
   const { p, ctx, browser } = await openWebView();
   p.setDefaultTimeout(30_000); p.setDefaultNavigationTimeout(60_000);
   p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
+  p.on('console', (m) => { const l = actLine(m.text()); if (l) said.push(`${Math.round(now() / 1000)} s ${l}`); });
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
   out.build = await p.evaluate(async () => { try { const v = await (await fetch('/version.json', { cache: 'no-store' })).json(); return { sha: v?.build?.sha ?? null, worker: v?.backend?.worker ?? null }; } catch { return null; } });
   const si = await signInNative(p, cred().email, cred().password); if (!si.ok) throw new Error('sign-in failed ' + JSON.stringify(si).slice(0, 300));
@@ -112,8 +120,8 @@ export async function openApp(o: { routes?: boolean } = {}) {
 }
 
 /** «Печать» and the inspection finish open the system print screen over the app: a person leaves it with back. */
-export async function leaveSystem(p: Page, secs = 6): Promise<string> {
-  for (let i = 0; i < secs; i++) {
+export async function leaveSystem(p: Page, secs = 6, over: () => boolean = () => false): Promise<string> {
+  for (let i = 0; i < secs && !over(); i++) {
     await p.waitForTimeout(1000);
     const t = adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=[^\n]*/)?.[0] ?? '';
     if (/printspooler|ChooserActivity|intentresolver|documentsui|photopicker/.test(t)) {
@@ -142,8 +150,7 @@ export async function makeOrder(p: Page, o: { noWait?: boolean } = {}) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }).catch(async () => { await p.getByRole('button', { name: 'Далее' }).click(); await s.waitFor({ timeout: 30000 }); }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   let picked = false;
   for (let k = 0; k < 9; k++) {
     const nw = p.getByText('Не готов ждать', { exact: true }).first();
@@ -211,9 +218,9 @@ export async function pressAct(p: Page, act: ReturnType<Page['getByRole']>) {
   await act.click({ timeout: 20000 }); await p.waitForTimeout(1200);
   const noPhoto = p.getByRole('button', { name: /Завершить без фото|Всё равно завершить/ }).first(); if (await noPhoto.isVisible().catch(() => false)) { await noPhoto.click(); await p.waitForTimeout(1500); }
   // «Завершить и отправить» (a client who does not wait) opens the share sheet once the act is composed, and the app goes to
-  // the completion screen only after the sheet closes: a sheet left open navigates a later walk away (run 1, refusal).
+  // the completion screen only after the sheet closes (a slow stand composes the act for over a minute, so the sheet is waited for that long): a sheet left open navigates a later walk away (run 1, refusal).
   const confirm = p.getByRole('button', { name: 'Завершить и отправить' });
-  if (await confirm.waitFor({ timeout: 10000 }).then(() => true, () => false)) { await confirm.click(); const sheet = await leaveSystem(p, 40); if (sheet === 'none') note('no share sheet in 40 s after «Завершить и отправить»'); }
+  if (await confirm.waitFor({ timeout: 10000 }).then(() => true, () => false)) { await confirm.click(); const sheet = await leaveSystem(p, 150, () => p.url().endsWith('/inspection/complete')); if (sheet === 'none') note('no share sheet after «Завершить и отправить»'); }
   await p.getByText(/Осмотр успешно завершен|Осмотр сохран/).first().waitFor({ timeout: 30000 }).catch(() => {});
 }
 /** handover | refusal | addendum: up to the preview. */

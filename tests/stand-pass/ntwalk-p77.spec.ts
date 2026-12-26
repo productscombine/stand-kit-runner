@@ -7,6 +7,7 @@ import { p77Verdict } from './p77Verdict';
 // the client flow of phase a walks the create wizard through clientAnchors.ts (stand-walks-client-card-1912): the page order
 // and the button of the last page are the ones standWalkAnchors.test.tsx finds on the real CreateClient
 import { WIZARD_CREATE_ORDER, WIZARD_FIELDS, WIZARD_NEXT, WIZARD_ROUTE, WIZARD_STEPS, type WizardStep } from './clientAnchors';
+import { pickService } from './pickService';
 const dismissNotices=async(p:Page)=>{for(const n of ['Позже','Понятно','Не сейчас']){const b=p.getByRole('button',{name:n}).first();if(await b.isVisible().catch(()=>false))await b.click().catch(()=>{});}};
 const PHASE = process.env.P72_PHASE || 'a';
 const OUT = evidence(`p77-web-${PHASE}.json`);
@@ -59,11 +60,11 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
     });
     if (PHASE === 'a') await flow('order', async () => {
       const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill('Мойка');
-      await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-      await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+      await pickService(p);
       await p.getByRole('button', { name: 'Далее' }).click();
       await p.getByText('Стадии и исполнители').waitFor({ timeout: 15000 });
-      const row = p.locator('div.rounded-xl.border-gray-200.bg-white').filter({ hasText: 'Мойка' }).first();
+      // the card of one stage (StepStages.tsx): the innermost box that holds the name, the arrow «Выше» and the performer's button
+      const row = p.locator('div').filter({ hasText: 'Мойка' }).filter({ has: p.getByRole('button', { name: 'Выше' }) }).filter({ has: p.getByRole('button', { name: /Исполнитель/ }) }).last();
       await row.getByRole('button', { name: /Исполнитель/ }).click();
       await row.getByRole('button', { name: '+ Подрядчик' }).first().click({ timeout: 10000 }); await p.waitForTimeout(1500);
       await p.getByPlaceholder('Имя подрядчика').fill('Подр' + sfx); await p.getByPlaceholder('Телефон').first().fill('+7901' + sfx.padStart(7, '2')); await p.getByPlaceholder('Договорная сумма, ₽').fill('1500');
@@ -72,7 +73,7 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
       for (let i = 0; i < 9; i++) { const c = p.getByRole('button', { name: 'Создать заказ' }); if (await c.isVisible().catch(() => false)) break; await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
       await p.getByRole('button', { name: 'Создать заказ' }).click();
       await p.waitForURL((u) => /^\/orders\/[^/]+$/.test(u.pathname) && !u.pathname.endsWith('/create'), { timeout: 40000 });
-      const oid = new URL(p.url()).pathname.split('/orders/')[1]; setSt({ oid, closedBy: null }); await snap('order');
+      const oid = new URL(p.url()).pathname.split('/orders/')[1]; setSt({ oid, closedBy: null, closedOid: null }); await snap('order');
       return 'order ' + oid;
     });
     await flow('contract', async () => {

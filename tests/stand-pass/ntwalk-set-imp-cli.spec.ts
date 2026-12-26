@@ -41,7 +41,7 @@ test('set-imp-cli web', async ({ app: p }) => {
       await giveFile(p, file);
       const [n0, e0] = [await counter(p, 'новых'), await counter(p, 'с ошибкой')];
       await w.ok('preview: 2 new, 1 with an error', n0 === 2 && e0 >= 1, `new ${n0}, errors ${e0}`);
-      await w.ok('one phone twice = one client with 2 cars', (await w.text()).includes('2 авто'));
+      await w.ok('one phone twice = one client with 2 cars', (await w.text()).includes('авто: 2'));
       await w.shot('preview');
       await p.getByRole('button', { name: 'Импортировать 2' }).click();
       await w.ok('«Импорт завершён»', await p.getByText('Импорт завершён').first().waitFor({ timeout: 20_000 }).then(() => true, () => false));

@@ -126,7 +126,8 @@ Each row is one JSON line, appended only. The state of a PR is its row with the 
   so an emulator the developer run launcher started on the same AVD (izzi-dev-36, port 5584) never makes it refuse.
 - **Inside a developer run** (finding A): the runner passes `box-ok --self <task>` (the task of `IZZI_DEV_RUN`), and
   box-ok skips that run's lock only when its pid is in the asker's ancestor chain; any other run still holds the box.
-- **The switch: ON since 16.12** (decided 27.11, cpo 8168). Why: a screen change reached the Android app with no walk on an Android device, because the part built in
+- **The switch: OFF since 26.12** (no-laptop-build-2612: no walk on a laptop; the cloud set of a build plays the cases).
+  It was ON from 16.12 (decided 27.11, cpo 8168). Why: a screen change reached the Android app with no walk on an Android device, because the part built in
   November stood OFF; it is walked now on a local headless emulator the runner starts only for the walk and stops after,
   no GitHub minutes. The first measured row it went on with: the measuring row of #4873 at 78b2673e3 (16.12, L1, `node scripts/screen-cases-android.mjs measures`): 278 s
   (4.6 min) for 3 walks, npm ci skipped by its stamp, APK 1.81 min (bundle 1.37, Gradle 0.34), boot 1.2 min, walks 0.67 and
@@ -150,7 +151,7 @@ Each row is one JSON line, appended only. The state of a PR is its row with the 
   directly under conhost --headless and the tick appends its own lines to `<gate-logs>/screen-cases-runner.log`; the
   first form, `cmd /c` with a `>>` redirect under conhost, ran with result 0 and wrote nothing, 16.12). The pure rules:
   `scripts/lib/screenCasesQueue.mjs`.
-- The switch is `ANDROID_ON_IN_REPO` in the script (a PR flips it for every box at once), `true` since 16.12;
+- The switch is `ANDROID_ON_IN_REPO` in the script (a PR flips it for every box at once), `false` since 26.12;
   `IZZI_SCREEN_CASES_ANDROID=0` forces it off for one run, `=1` on.
 - A train verify is a run under `IZZI_GATE_SOLO_RERUN=1` (set by scripts/gate.mjs). The release mark is a body line
   `Release: <version>`. An SDK is the first of `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/android-toolchain/sdk` that holds

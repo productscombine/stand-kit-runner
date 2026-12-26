@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test';
 
+/** The stand's sign-in answers «busy» under many machines: a person presses again, and so does the walk, with a growing pause. */
+const PRESSES = 4;
+
 /**
  * Прокликивает UI-логин с заданными email/password.
  *
@@ -29,23 +32,29 @@ export async function loginViaUi(page: Page, email: string, password: string): P
   // пустом сторе (категория без цепочки стадий, addX бросал 'No current studio').
   // Ждём именно УСПЕШНЫЕ ответы: первый запрос после логина может оборваться сетью
   // (наблюдалось в трейсе: status -1 «Failed to fetch», ретрай через секунды — 200).
-  const studioResolved = page.waitForResponse(
+  const arm = () => [page.waitForResponse(
     (r) => r.url().includes('/api/v1/studio/me') && r.ok(),
     { timeout: 60_000 },
-  );
-  const pullDone = page.waitForResponse(
+  ), page.waitForResponse(
     (r) => r.url().includes('/api/v1/sync/pull') && r.ok(),
     { timeout: 60_000 },
-  );
-
-  await page.getByRole('button', { name: 'Войти' }).click();
+  )].map((x) => x.then(() => null, (e: Error) => e)); // read below: an answer that never comes is thrown there, not lost here
 
   // После login — редирект на /clients или /settings (зависит от наличия
   // companySettings.companyName). Главное — что не /login.
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 });
+  let ready = arm();
+  for (let n = 1; ; n += 1) {
+    await page.getByRole('button', { name: 'Войти' }).click({ timeout: 45_000 });
+    const left = await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 }).then(() => null, (e: Error) => e);
+    if (!left) break;
+    if (n === PRESSES) throw new Error(`still on the sign-in page after ${n} presses of «Войти»: ${(await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200)}`);
+    console.log(`LONG sign-in: press ${n} did not leave the page, pressed again`);
+    await page.waitForTimeout(n * 5000);
+    if (!new URL(page.url()).pathname.startsWith('/login')) break; // it went through in the pause: its answers are awaited below
+    ready = arm();
+  }
 
   // Стор готов: студия резолвнута и первый полный pull доехал. Без этого CRUD сразу
   // после логина попадает на пустой стор (см. READY-GATE в CategorySettings).
-  await studioResolved;
-  await pullDone;
+  for (const e of await Promise.all(ready)) if (e) throw e;
 }

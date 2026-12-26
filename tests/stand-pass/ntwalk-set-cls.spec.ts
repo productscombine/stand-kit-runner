@@ -50,7 +50,9 @@ test('set-cls web', async ({ app: p }) => {
       await p.locator(`section[aria-label="${NAME}"]`).getByLabel('Название класса').fill(RENAMED); await p.waitForTimeout(500);
       const sw = p.getByRole('switch', { name: PRICES });
       const flip = !(await sw.isDisabled().catch(() => true));
-      if (flip) await sw.click(); else w.note('«Цены по классам машин»', 'disabled: the owner lacks the pay rule');
+      // the keyboard of the field filled above still moves the page of the phone: a press then lands beside the switch
+      await p.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); }); await p.waitForTimeout(1200);
+      if (flip) { await sw.click(); await w.ok('the press flipped the switch', (await sw.getAttribute('aria-checked').catch(() => null)) === String(!pricesWas)); } else w.note('«Цены по классам машин»', 'disabled: the owner lacks the pay rule');
       await w.shot('filled');
       await p.getByRole('button', { name: SAVE }).click();
       await w.ok('toast «Классы сохранены»', await toastSeen(p, 'Классы сохранены'));

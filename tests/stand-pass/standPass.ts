@@ -78,6 +78,7 @@ export const SEED_REPORT_FILE = 'p77-seed.json';
  * The part 12 walks (nativelead 2996, sh-*) read only the client of p77 a (the two document walks make and remove an order
  * of their own) and put back every studio-wide value they change (name, Sunday hours, brand colour, logo, the seat 2
  * password), so they stand last, after the part 11 walks.
+ * The iPhone rows of release 1.5 (cli-wizard, cli-touch, cli-offline-kill) make clients and an order of their own.
  */
 export const WALK_ORDER = [
   'p77 a', 'ord-list', 'ord-list-seat2', 'ord-stagechk', 'ord-stagechk-bad', 'ord-docs', 'ord-media', 'ord-contract-compose',
@@ -93,7 +94,8 @@ export const WALK_ORDER = [
   'sh-auth-inv', 'sh-auth-inv-in', 'sh-auth-sel', 'sh-auth-rec', 'sh-shl-root', 'sh-shl-wild', 'sh-shl-wild-out',
   'sh-onb-ent', 'sh-onb-all', 'sh-onb-stp', 'sh-ntf-lst', 'sh-ntf-go', 'sh-doc-anx', 'sh-doc-ref',
   'sh-stu-red-an', 'sh-stu-red-pay', 'sh-stu-red-off', 'sh-set-acc', 'sh-set-stu', 'sh-set-stu-hours', 'sh-set-stu-pts',
-  'sh-set-sec', 'sh-set-app'
+  'sh-set-sec', 'sh-set-app',
+  'cli-wizard', 'cli-touch', 'cli-offline-kill'
 ];
 
 /** The state the walks share. Missing = {}. */
@@ -130,10 +132,25 @@ export function sharedOpenOrder(walk: string): string {
 /** The shared order for a walk that needs it closed (the handover act): p77 b3 must have run. Both misses are named. */
 export function sharedClosedOrder(walk: string): string {
   const s = sharedState();
+  if (s.closedOid) { noteShared(walk, 'oid', s.closedOid); return s.closedOid; } // the seed made one of its own: walks of an open order stand beside
   if (!s.oid) throw new Error(`stand-pass: ${walk}: no shared order in ${SHARED_ORDER_FILE}; run «p77 a» first (WALK_ORDER)`);
   if (!s.closedBy) throw new Error(`stand-pass: ${walk}: the shared order ${s.oid} is still open; ${walk} runs after «p77 b3» (WALK_ORDER)`);
   noteShared(walk, 'oid', s.oid);
   return s.oid;
+}
+
+/** The shared client WITH a visit planned for tomorrow: only the seed plans it, so a walk that opens the visit names its need here. */
+export function sharedVisit(walk: string): string | null {
+  const s = sharedState();
+  noteShared(walk, 'client', s.client);
+  return typeof s.client === 'string' ? s.client : null;
+}
+
+/** The shared client that seat 2 may see too (the seed gives seat 2 a stage of its order): a walk of seat 2's own list. */
+export function sharedSeatClient(walk: string): string | null {
+  const s = sharedState();
+  noteShared(walk, 'client', s.client);
+  return typeof s.client === 'string' ? s.client : null;
 }
 
 /** The client name p77 a (or the shard's seed) gave the shared order, or null (an older state file). */

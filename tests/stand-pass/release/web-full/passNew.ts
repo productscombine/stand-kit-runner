@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir, accountsDir, ENV_FILE, API } from './standEnv';
 import { fileURLToPath } from 'node:url';
+import { takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_NEW || 'blacklist';
@@ -224,7 +225,10 @@ test('p14new ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-orders'
     await A.p.waitForTimeout(1500);
     const press = async (p: Page) => { await actBtn(p).click().catch(() => {}); await p.waitForTimeout(2500); for (const nm of [/Всё равно завершить/, /Продолжить|Всё равно|Завершить/]) { const x = p.getByRole('button', { name: nm }).first(); if (await x.isVisible().catch(() => false)) { await x.click().catch(() => {}); break; } } };
     await Promise.all([press(A.p), press(B.p)]);
-    await A.p.waitForTimeout(25000);
+    // a slow stand prints the act for up to a minute, and the screens are read when it is there, not after a fixed pause
+    const live = await api(); const acts = async () => ((await (await fetch(`${W}/order/${oid}/documents`, { headers: live.H })).json().catch(() => ({}))) as any).documents ?? [];
+    for (let i = 0; i < 40 && !(await acts().catch(() => [])).some((d: any) => d.type === 'annex' && d.status !== 'void'); i++) await A.p.waitForTimeout(3000);
+    await A.p.waitForTimeout(10000);
     const ra = await txt(A.p); const rb = await txt(B.p); await shot(A.p, 'A-after'); await shot(B.p, 'B-after'); out.afterA = ra.slice(0, 500); out.afterB = rb.slice(0, 500);
     const BAD = /document_exists|код:|Напишите в поддержку|Нет контрольной суммы|ещё загружаются|зависло/;
     chk('after the race neither device shows a server code or «Напишите в поддержку»', !BAD.test(ra) && !BAD.test(rb), 'A: ' + ra.slice(0, 220) + ' | B: ' + rb.slice(0, 220));
@@ -304,5 +308,7 @@ test('p14new ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-orders'
     else chk('signed photo attached: the act is «Оформлен»/signed on the server', 'CNC', 'no file input «Файл акта выдачи» on the screen after compose: ' + t3.slice(0, 200));
     await ctx.close();
   }
+  // a part of the app asked for while this walk holds the air off cannot load: that is the walk's own act
+  takeAirErrors(out, WHAT === 'offline' || WHAT === 'offphoto');
   out.endedAt = new Date().toISOString(); save();
 });

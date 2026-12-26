@@ -12,9 +12,9 @@ test('sh-set-app web', async ({ app: p }) => {
   test.setTimeout(300_000);
   await orderWalk(p, 'sh-set-app', pairOwner(), async (w) => {
     const open = async (): Promise<void> => { await go(p, '/settings/app', 3000, 'Приложение'); await p.getByText('Фирменный цвет').first().waitFor({ timeout: 30_000 }).catch(() => {}); };
-    // the palette: the buttons in the row right under «Фирменный цвет» (AppSettings), the chosen one framed border-gray-900
+    // the palette: the buttons in the row right under «Фирменный цвет» (AppSettings), the chosen one the only with a frame that is not transparent
     const swatches = () => p.getByText('Фирменный цвет', { exact: true }).first().locator('xpath=following-sibling::div[1]//button');
-    const chosen = async (): Promise<string | null> => swatches().evaluateAll((b) => (b.find((x) => x.className.includes('border-gray-900'))?.getAttribute('aria-label')) ?? null).catch(() => null);
+    const chosen = async (): Promise<string | null> => swatches().evaluateAll((b) => (b.find((x) => !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(x).borderTopColor))?.getAttribute('aria-label')) ?? null).catch(() => null);
     const saveLook = async (): Promise<boolean> => { await p.getByRole('button', { name: 'Сохранить', exact: true }).click(); return shown(p, 'Внешний вид сохранён', 15_000); };
     await open();
     await w.ok('title «Приложение»', await shown(p, 'Приложение'));

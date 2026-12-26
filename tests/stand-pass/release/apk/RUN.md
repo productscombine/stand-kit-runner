@@ -21,6 +21,11 @@ After a fresh boot also dismiss a «system UI is not responding» dialog. A `-re
 | `passDocs.ts` (`P14_B5=r144`, then `docs`) | handover, contract, addendum, refusal and every documents case on one order |
 | `passWrite.ts` | one order write flow: create, contract, stages, handover, salary, payout. `P14_SERVICE` = a long work name, `P14_CTR` = a long executor name, `P14_ACCOUNT=stress` with `STAND_PASS_SECRETS` = the seeded studio |
 | `passNarrow.ts` | r14-12 and r14-13 at 320 / 360 / 375 / 412 px (device `wm size`, reset at the end) |
+| `buildThreeTaps.ts` | 1.5 build 3: a real touch double tap on «Сохранить» (`P16_PART=save`) and on the other doors that open a layer (`doors`); `P16_WIDTHS`, `P16_PAUSES`, `P16_DOORS` narrow it |
+| `buildThreeNarrow.ts` | 1.5 build 3: the narrow fixes f2..f7; `P16_ONLY`, `P16_LOOKS`, `P14_STUDIO` = the seeded studio |
+| `buildFourLayers.ts` | 1.5 build 4, g1: a double tap with a finger on every door of a sheet, window or question, then one tap outside (`P16_PART=doors`); swipe and hold inside (`inside`); `P16_WIDTHS`, `P16_DOORS` narrow it. Touches in `buildFourTouch.ts` |
+| `buildFourText.ts` | 1.5 build 4, g2..g4: the name on the client card, the line of steps, a long note in the history; `P16_PART=name,line,history` |
+| `signInFresh.ts` | `pm clear`, first sign-in, the process is watched for 60 s; `P16_N` rounds (10). It clears the app: run it last |
 
 `passNarrow.ts` reads a seeded studio: `node --env-file=.env.local tests/stand-pass/release/apk/narrow/seed.ts`, then
 `P14_STUDIO=<the printed DIR> P14_TAG=<build>`; `P14_CHANGE=1` adds the rows that change a lead while its card is open.

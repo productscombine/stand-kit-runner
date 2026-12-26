@@ -14,16 +14,14 @@ test('set-ins web', async ({ app: p }) => {
     await w.ok('the rows «Чек-листы осмотра» and «Типы повреждений»', await labelShown(p, 'Чек-листы осмотра') && await labelShown(p, 'Типы повреждений'));
     const t = await w.text();
     const s = await settingsOf(p);
-    // the row counts the VISIBLE templates and names the hidden ones apart («N шаблонов, K скрыто»)
+    // the row counts the VISIBLE templates and names the hidden ones apart («Шаблонов: N, скрыто: K», InspectionSettingsHub.tsx)
     const all = Array.isArray(s.inspectionTemplates) ? s.inspectionTemplates as Array<Record<string, any>> : null;
-    const m = t.match(/(\d+)\s+шаблон\S*(?:,\s*(\d+)\s+скрыто)?/);
+    const m = t.match(/Шаблонов:\s*(\d+)(?:,\s*скрыто:\s*(\d+))?/);
     // the persisted settings drop the built-in templates (stored 0 while the row said 3: tester 2053), so the store cannot
     // give the row's number: the row is checked for its form, the stored list only named
-    await w.ok('the template row carries «N шаблон/шаблона/шаблонов[, K скрыто]» with N >= 1', !!m && Number(m[1]) >= 1
-      && /^\d+\s+шаблон(а|ов)?(,|$)/.test(m[0]), m?.[0]);
+    await w.ok('the template row carries «Шаблонов: N[, скрыто: K]» with N >= 1', !!m && Number(m[1]) >= 1, m?.[0] ?? t.slice(0, 200));
     w.note('templates stored by the studio', all ? `${all.length}` : 'none');
-    // no \b after Cyrillic: \b is ASCII-only, so «10 типов» failed it (tester 2053)
-    await w.ok('the damage row carries «N тип/типа/типов»', /\d+\s+тип(а|ов)?(?![а-яё])/.test(t), t.match(/\d+\s+тип\S*/)?.[0]);
+    await w.ok('the damage row carries «Типов: N»', /Типов:\s*\d+/.test(t), t.match(/Типов\S*\s*\S*/)?.[0]);
     await p.getByText('Чек-листы осмотра', { exact: true }).first().click(); await p.waitForTimeout(2500);
     await w.ok('«Чек-листы осмотра» opens the template list', new URL(p.url()).pathname === '/settings/inspections/templates', p.url());
     await go(p, '/settings/inspections', 2500, 'Осмотр');

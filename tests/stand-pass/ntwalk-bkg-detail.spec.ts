@@ -1,15 +1,15 @@
-// BKG-DETAIL-001E (part 9, nativelead 2974): the visit opens from the client card. Runs after «bkg-new», which plans a visit
-// for tomorrow: the card shows it as a row «Визит d MMMM, HH:mm» (clientAnchors CARD_PLANNED_VISIT, stand-walks-client-card-1912),
+// BKG-DETAIL-001E (part 9, nativelead 2974): the visit opens from the client card. The seed of the shard (sharedVisit) or
+// «bkg-new» plans a visit for tomorrow: the card shows it as a row «Визит d MMMM, HH:mm» (clientAnchors CARD_PLANNED_VISIT, stand-walks-client-card-1912),
 // soonest first, so its status is «Запланирован». No such row = NEED, not a click timeout: the stand lacks the visit.
 import { test } from './kit';
-import { sharedClient } from './standPass';
+import { sharedVisit } from './standPass';
 import { orderWalk, pairOwner, RAW_TEXT } from './ordersWalk';
 import { BASIS_P9, openClientCard } from './clientsWalk';
 import { CARD_PLANNED_VISIT } from './clientAnchors';
 
 test('bkg-detail web', async ({ app: p }) => {
   test.setTimeout(300_000);
-  const client = sharedClient('bkg-detail');
+  const client = sharedVisit('bkg-detail');
   await orderWalk(p, 'bkg-detail', pairOwner(), async (w) => {
     await w.need('p77 a left the name of its client', !!client, 'p77-state.json has no «client»: rerun «p77 a»');
     await openClientCard(w, client!);

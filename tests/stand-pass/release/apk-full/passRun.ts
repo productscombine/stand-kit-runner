@@ -28,11 +28,13 @@ const reRegister = () => new Promise<void>((done) => {
   const end = () => { s.destroy(); setTimeout(done, 3000); };
   s.on('error', end); setTimeout(end, 1500);
 });
-const booted = () => { try { return adb('shell', 'getprop', 'sys.boot_completed').trim() === '1'; } catch { return false; } };
+const online = () => { try { adb('shell', 'ping', '-c', '1', '-W', '5', '1.1.1.1'); return true; } catch { return false; } };
+const booted = () =>{ try { return adb('shell', 'getprop', 'sys.boot_completed').trim() === '1'; } catch { return false; } };
 
 async function startEmulator() {
   const exe = path.join(process.env.ANDROID_HOME || '', 'emulator', 'emulator.exe');
-  spawn(exe, ['-avd', 'izzi-dev-36', '-port', SER.split('-')[1], '-read-only', '-no-window', '-no-snapshot-save', '-no-boot-anim', '-dns-server', '1.1.1.1,8.8.8.8', '-gpu', 'host'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  // PASS_AVD: the AVD of this laptop (a run's laptop may have izzi-promo only); -memory 2048 is the rule for a run's emulator
+  spawn(exe, ['-avd', process.env.PASS_AVD || 'izzi-dev-36', '-port', SER.split('-')[1], '-read-only', '-memory', '2048','-no-window', '-no-snapshot-save', '-no-boot-anim', '-dns-server', '1.1.1.1,8.8.8.8', '-gpu', 'host'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   for (let i = 0; i < 60 && !booted(); i++) await sleep(4000);
   log('emulator booted=' + booted() + ', settle 100 s');
   await sleep(100_000);
@@ -93,6 +95,8 @@ async function spec(keep: boolean, e: Record<string, string>, name: string) {
     if (!alive()) { await reRegister(); }
     if (!alive()) { log('emulator gone, restarting'); await startEmulator(); }
     for (const c of APP_NETWORK) adb(...c); await sleep(4000);
+    // a just-booted emulator can hold a Wi-Fi with no IPv4 default route: «connected», and the app says «Сервер не отвечает»
+    for (let i = 0; i < 3 && !online(); i++) { log('no network on the emulator, Wi-Fi off and on'); adb('shell', 'svc', 'wifi', 'disable'); await sleep(4000); adb('shell', 'svc', 'wifi', 'enable'); await sleep(12_000); }
     if (!keep) for (const c of APP_CLEAR) adb(...c);
     await appStart();
     log(`start ${name} try ${n}`);

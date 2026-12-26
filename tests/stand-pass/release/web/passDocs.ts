@@ -10,9 +10,11 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { listAnswered } from '../listAnswered';
 import { loginViaUi } from './loginViaUi';
 import { outDir } from '../../standPass.ts';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService.ts';
 
 const HOSTS = standHosts(process.env);
 const envFile = () => process.env.STAND_PASS_ENV || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.env.local');
@@ -21,6 +23,8 @@ const CRED: any = account(PAIR_OWNER);
 const ENG = process.env.P14_ENGINE || 'chrome';
 const WHAT = process.env.P14_B7 || 'r146';
 const PARTS = (process.env.P14_PARTS || '').split(',').filter(Boolean);
+// P14_ONE=1: one row of the state only (the second engine of a pass): r147 at once over the slowed list, r1410 the printed contract.
+const ONE = process.env.P14_ONE === '1';
 const TAG = process.env.P14_TAG ? '-' + process.env.P14_TAG : '';
 const W = `${HOSTS.api}/api/v1`;
 const BAD = /document_exists|код:|Напишите в поддержку|undefined|NaN|Не удалось|Фото не принято|Новое фото не принято|Что-то пошло не так/;
@@ -51,14 +55,16 @@ async function waitDoc(p: Page, oid: string, type: string, status: string, secs 
 const brief = (d: any[]) => JSON.stringify(d.map((x) => `${x.type}:${x.status}:${x.number}`));
 
 // ---- faults made by the test ----
-const F = { slowList: 0, failList: 0, failPrint: 0, failedPrints: 0, slowPrint: 0, slowPut: 0, held: null as Promise<void> | null, heldPuts: 0 };
+// the app gives a request 15 s (syncService FETCH_TIMEOUT_MS), and a stand under twenty machines prints for up to ten of them itself
+const SLOW_PRINT_MS = 5000;
+const F = { listReads: 0, listDone: 0, slowList: 0, failList: 0, failPrint: 0, failedPrints: 0, slowPrint: 0, slowPut: 0, held: null as Promise<void> | null, heldPuts: 0 };
 let release = () => {};
 const holdPut = () => { F.heldPuts = 0; F.held = new Promise<void>((res) => { release = () => { F.held = null; res(); }; }); };
 const healAll = () => { F.slowList = 0; F.failList = 0; F.failPrint = 0; F.slowPrint = 0; F.slowPut = 0; release(); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function faults(c: BrowserContext) {
-  await c.route(/\/api\/v1\/order\/[^/?]+\/documents(\?.*)?$/, async (route) => { if (F.failList && route.request().method() === 'GET') { await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"error":"internal_error"}' }); return; }
-    if (F.slowList && route.request().method() === 'GET') await sleep(F.slowList); await route.continue().catch(() => {}); });
+  await c.route(/\/api\/v1\/order\/[^/?]+\/documents(\?.*)?$/, async (route) => { F.listReads++; if (F.failList && route.request().method() === 'GET') { F.listDone++; await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"error":"internal_error"}' }); return; }
+    if (F.slowList && route.request().method() === 'GET') await sleep(F.slowList); await route.continue().catch(() => {}); F.listDone++; });
   await c.route(/\/api\/v1\/order-docs\/print$/, async (route) => {
     if (route.request().method() === 'POST' && F.failPrint > 0) { F.failPrint--; F.failedPrints++; await route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"error":"internal_error"}' }); return; }
     if (route.request().method() === 'POST' && F.slowPrint) await sleep(F.slowPrint);
@@ -118,8 +124,7 @@ async function makeOrder(p: Page, i: number) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   for (let k = 0; k < 9; k++) { const c = p.getByRole('button', { name: 'Создать заказ' }); if (await c.isVisible().catch(() => false)) break; await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
   await p.getByRole('button', { name: 'Создать заказ' }).click();
   await p.waitForURL((u) => /^\/orders\/[^/]+$/.test(u.pathname) && !u.pathname.endsWith('/create'), { timeout: 40000 });
@@ -207,7 +212,7 @@ async function fillRefusal(p: Page) {
 }
 
 const part = async (p: Page, name: string, fn: () => Promise<void>) => {
-  if (PARTS.length && !PARTS.includes(name.split(':')[0])) return;
+  if (PARTS.length && !PARTS.includes(name.split(':')[0]) && !PARTS.includes(name)) return;
   try { await fn(); } catch (e: any) {
     await shot(p, `${name.replace(/\W+/g, '_')}-error`);
     chk(`${name}: the walk itself`, 'CNC', String(e?.message ?? e).split('\n').slice(0, 3).join(' ') + ' | ' + p.url() + ' | ' + (await txt(p)).slice(0, 300));
@@ -269,7 +274,7 @@ async function docsOrder(p: Page, i: number) {
     oid = await makeOrder(p, i); const pr = await fillContract(p);
     const body = await txt(p);
     chk(`${n} contract compose: screen filled, no error text`, !BAD.test(body), body.slice(0, 200));
-    if (slow) { F.slowPut = 10000; F.slowPrint = 10000; } else F.failPrint = 2;
+    if (slow) { F.slowPut = 10000; F.slowPrint = SLOW_PRINT_MS; } else F.failPrint = 2;
     const failedBefore = F.failedPrints;
     await pressPrint(p, pr); await shot(p, `${i}-ct-printed`);
     await go(p, `/orders/${oid}/documents/contract`, 2500);
@@ -313,7 +318,7 @@ async function docsOrder(p: Page, i: number) {
   });
   await part(p, `inspection:${n}`, async () => {
     const act = await toActButton(p, oid);
-    if (slow) { F.slowPut = 10000; F.slowPrint = 8000; } else F.failPrint = 2;
+    if (slow) { F.slowPut = 10000; F.slowPrint = SLOW_PRINT_MS; } else F.failPrint = 2;
     const from = seen.length;
     await pressAct(p, act);
     const t0 = await txt(p); await shot(p, `${i}-insp-done0`);
@@ -470,10 +475,10 @@ async function r147(p: Page) {
     const listUrl = new RegExp(`/api/v1/order/${oid}/documents(\\?.*)?$`);
     let answeredAt: number[] = [];
     p.on('response', (r) => { if (listUrl.test(r.url()) && r.request().method() === 'GET') answeredAt.push(Date.now()); });
-    for (const [when, delay] of [['at once', 0], ['after 1 min', 60_000], ['after 6 min', 360_000]] as [string, number][]) {
+    for (const [when, delay] of ([['at once', 0], ['after 1 min', 60_000], ['after 6 min', 360_000]] as [string, number][]).slice(0, ONE ? 1 : 3)) {
       const wait = landed + delay - Date.now(); if (wait > 0) await p.waitForTimeout(wait);
-      for (const slow of [true, false]) {
-        for (const screen of ['completion', 'drawer']) {
+      for (const slow of ONE ? [true] : [true, false]) {
+        for (const screen of ONE ? ['completion'] : ['completion', 'drawer']) {
           F.slowList = 0; await go(p, `/orders/${oid}`, 2000);
           F.slowList = slow ? 12000 : 0;
           answeredAt = [];
@@ -541,9 +546,9 @@ async function failedAct(p: Page) {
         for (const [screen, u] of [['done', `/orders/${oid}/inspection/complete`], ['drawer', `/orders/${oid}/documents`]]) {
           F.slowList = 0; await go(p, `/orders/${oid}`, 2000);
           F.slowList = slow ? 12000 : 0;
-          await push(p, u);
+          const reads = F.listReads; await push(p, u);
           await p.waitForTimeout(2500); await look(`${screen}-${s}-2s`);
-          await p.waitForTimeout(slow ? 13000 : 3000); await look(`${screen}-${s}-end`);
+          await listAnswered(F, reads, (ms) => p.waitForTimeout(ms)); await look(`${screen}-${s}-end`);
         }
       }
       F.slowList = 0;
@@ -598,7 +603,7 @@ async function r1410(p: Page) {
     await p.waitForTimeout(4000);
     await sweep(p, oid, 'contract printed', [['order card', '/orders/' + oid], ['files drawer', `/orders/${oid}/documents`], ['contract step', `/orders/${oid}/documents/contract`]]);
   });
-  await part(p, 'r1410:act+handover', async () => {
+  if (!ONE) await part(p, 'r1410:act+handover', async () => {
     const oid = await makeOrder(p, 2); await contractSigned(p, oid);
     await pressAct(p, await toActButton(p, oid));
     let a = await waitDoc(p, oid, 'annex', 'printed'); if (!a.some((x) => x.status === 'printed')) throw new Error('annex not printed: ' + brief(a));
@@ -621,10 +626,10 @@ async function r1410(p: Page) {
 async function readyStill(p: Page) {
   const reopen = async (oid: string, name: string, slow: boolean) => {
     // a fresh page load, so the list is really unread when it is slowed
-    F.slowList = slow ? 12000 : 0;
+    F.slowList = slow ? 12000 : 0; const reads = F.listReads;
     await p.goto(`/orders/${oid}/inspection/complete`); await p.getByText('Завершение осмотра').first().waitFor({ timeout: 45000 }); await p.waitForTimeout(1500); await dismiss(p);
     const t1 = await txt(p); await shot(p, `${name}-${slow ? 'slow' : 'plain'}-2s`);
-    await p.waitForTimeout(13000); const t2 = await txt(p); await shot(p, `${name}-${slow ? 'slow' : 'plain'}-15s`);
+    await listAnswered(F, reads, (ms) => p.waitForTimeout(ms), 3000); const t2 = await txt(p); await shot(p, `${name}-${slow ? 'slow' : 'plain'}-15s`);
     chk(`${name}${slow ? ', list slowed 12 s' : ''}: completion says «Документы готовы!», no waiting line`, /Документы готовы/.test(t1) && /Документы готовы/.test(t2) && !/ждёт отправки|на другом устройстве/.test(t1 + t2), `order ${oid} | 2 s «${t1.slice(0, 200)}» | 15 s «${t2.slice(0, 160)}»`);
     F.slowList = 0;
   };

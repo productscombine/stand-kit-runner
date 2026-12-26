@@ -52,7 +52,7 @@ async function look(oid: string, kind: Kind, mode: Mode, n: string, pendingMark 
     await go(p, url(oid), 2000); const early = await txt(p);
     const key = `${n}-${mode}-${screen.split(' ')[0]}`;
     await shot(p, `${key}-early`);
-    await p.waitForTimeout(mode === 'slow' ? 13000 : mode === 'read' ? 4000 : 9000);
+    await p.waitForTimeout(mode === 'slow' ? 23_000 : mode === 'read' ? 4000 : 9000);
     const late = await txt(p); await shot(p, `${key}-late`);
     const buttons = (await p.getByRole('button').allInnerTexts().catch(() => [])).join(' | ');
     const flashes = since(from).filter((s) => s.flags.some((f) => f === 'ready' || f === 'oldact' || f === 'other'));
@@ -152,7 +152,10 @@ async function r148() {
     await restart(true);
     await look(oid, 'offline-none', 'offline', `${n}, restarted offline`);
     chk(`r14-8 ${n}: nothing on the server while offline`, (await annexes(oid)).length === 0, brief(await annexes(oid)));
-    F.failPrint = 100000; F.slowList = 12000; net(); await p.waitForTimeout(8000);
+    F.failPrint = 100000; F.slowList = 12000; net();
+    // the act is made only after the phone sees the network again: the states below begin when the server has it, unprinted
+    for (let k = 0; k < 45 && !(await annexes(oid)).length; k++) await p.waitForTimeout(2000);
+    await p.waitForTimeout(8000);
     for (const m of ['slow', 'fail'] as Mode[]) await look(oid, 'waiting', m, `${n}, network back, print 500`, true);
     F.failPrint = 0; await oneAct(oid, n);
   });
@@ -305,6 +308,8 @@ async function titles() {
 }
 
 test('b7g ' + WHAT, { tag: ['@screens-orders', '@app-order-documents', '@screens-clients'] }, async () => {
+  // the states of r148 took over 30 minutes on a machine of GitHub (26.12)
+  test.setTimeout(3_300_000);
   setRun(WHAT + (process.env.P14_TAG ? '-' + process.env.P14_TAG : ''));
   net();
   await connect();

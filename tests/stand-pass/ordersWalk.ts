@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import { evidence, standAccount, type StandAccount } from './standPass';
 import { NativeOnlyStop, signIn, webFrame } from './kit';
 import { CARD_ORDER, LIST_NO_ACCESS, LIST_SEARCH } from './clientAnchors';
+import { pickService } from './pickService';
 
 export type Check = { name: string; verdict: 'PASS' | 'FAIL' | 'NEED' | 'NOTE'; note?: string; at: string };
 
@@ -117,8 +118,7 @@ export async function newOrderOf(w: Walk, client: string): Promise<string> {
   const s = p.getByPlaceholder('Найти услугу или комплекс');
   await w.need('the order wizard opens on the service step', await s.waitFor({ timeout: 30_000 }).then(() => true, () => false), (await w.text()).slice(0, 300));
   await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click({ timeout: 15_000 });
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10_000 });
+  await pickService(p);
   const create = p.getByRole('button', { name: 'Создать заказ' });
   for (let i = 0; i < 9 && !(await create.isVisible().catch(() => false)); i++) { await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
   await w.need('the wizard reaches «Создать заказ» with no performer added', await create.isVisible().catch(() => false), (await w.text()).slice(0, 300));
@@ -173,7 +173,8 @@ export async function orderWalk(p: Page, id: string, account: StandAccount, body
   out.endedAt = new Date().toISOString(); save();
   if (err) throw err;
   const bad = out.checks.filter((c: Check) => c.verdict === 'FAIL');
-  if (bad.length) throw new Error(`${id}: ${bad.length} check(s) failed: ${bad.map((c: Check) => c.name).join('; ')}`);
+  // what each check saw goes with its name: a machine whose evidence is not kept says no more than this line
+  if (bad.length) throw new Error(`${id}: ${bad.length} check(s) failed: ${bad.map((c: Check) => (c.note ? `${c.name} [${String(c.note).slice(0, 90)}]` : c.name)).join('; ')}`);
   if (!out.checks.some((c: Check) => c.verdict === 'PASS')) throw new Error(`${id}: no check ran; a green must have checked something`);
 }
 
