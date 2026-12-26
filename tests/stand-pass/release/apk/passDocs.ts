@@ -2,7 +2,7 @@
 // documents case walked whole. P14_B5 = r144 | docs. The walks are the build 4 ones (pass-1-4-apk-b4/passDocs.ts).
 import { type Page } from '@playwright/test';
 import { test } from '../shard';
-import { openApp, setRun, out, save, chk, txt, go, shot, part, BAD, F, holdPut, release, healAll, seen, since, has, story, makeOrder, fillContract, pressPrint, pickFile, contractSigned, waitDoc, liveDocs, allDocs, brief, toActButton, pressAct, toPreview, ready, cancelOrder, fillRefusal } from './common';
+import { openApp, setRun, out, save, chk, txt, go, shot, part, BAD, F, holdPut, release, healAll, seen, since, has, story, makeOrder, fillContract, pressPrint, pickFile, contractSigned, waitDoc, leaveSystem, liveDocs, allDocs, brief, toActButton, pressAct, toPreview, ready, cancelOrder, fillRefusal } from './common';
 
 const WHAT = process.env.P14_B5 || 'docs';
 
@@ -99,7 +99,9 @@ async function docsOrder(p: Page, i: number) {
     await go(p, '/settings/sync', 2500); const sy = await txt(p); await shot(p, `${i}-ct-sync`);
     chk(`${n} contract print: the sync screen shows the paper waiting, nothing lost`, /Документ|Договор|ждёт|Ожида|очеред/i.test(sy) && !/Что-то пошло не так/.test(sy), sy.slice(0, 300));
     const d = await waitDoc(p, oid, 'contract', 'printed');
-    await go(p, `/orders/${oid}/documents/contract`, 4000); const t = await txt(p);
+    await go(p, `/orders/${oid}/documents/contract`, 4000);
+    // the server has the paper before the phone has its answer (the network is held slow): the photo step comes with the answer
+    let t = await txt(p); for (let k = 0; k < 15 && !/Сфотографир/.test(t); k++) { await p.waitForTimeout(2000); t = await txt(p); }
     chk(`${n} contract print ${slow ? 'slow' : 'retry after 500'}: goes through by itself, one printed contract, photo step`, d.length === 1 && d[0].status === 'printed' && /Напечатан/.test(t) && /Сфотографир/.test(t) && (slow || F.failedPrints - failedBefore === 2), `500s served ${F.failedPrints - failedBefore} | server ${brief(d)} | ${t.slice(0, 180)}`);
     healAll();
     const picked = await pickFile(p, 'contract', 10000);
@@ -135,7 +137,10 @@ async function docsOrder(p: Page, i: number) {
     if (slow) { F.slowPut = 10000; F.slowPrint = 8000; } else F.failPrint = 2;
     const from = seen.length;
     await pressAct(p, act);
-    const t0 = await txt(p); await shot(p, `${i}-insp-done0`);
+    // a busy phone composes the act for longer than the walk looks, and the app moves on only once the share sheet is closed: a sheet that
+    // came after pressAct is closed here, the screen after the inspection is what is judged
+    let t0 = await txt(p); for (let k = 0; k < 10 && !/ждёт отправки|Документы готовы|на другом устройстве/.test(t0); k++) { await leaveSystem(p, 2); t0 = await txt(p); }
+    await shot(p, `${i}-insp-done0`);
     const s0 = await liveDocs(oid, 'annex');
     chk(`${n} inspection completion while the act is ${slow ? 'slow' : 'failing with 500'}: own act on its way, no «Документы готовы!», no «другое устройство»`, /Акт осмотра ждёт отправки/.test(t0) && !/Документы готовы|на другом устройстве/.test(t0) && !s0.some((x) => x.status === 'printed'), `server ${brief(s0)} | ${t0.slice(0, 240)}`);
     await go(p, `/orders/${oid}/documents`, 2500); const dr = await txt(p); await shot(p, `${i}-drawer-pending`);
