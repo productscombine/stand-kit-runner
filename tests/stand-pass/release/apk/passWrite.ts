@@ -2,7 +2,8 @@
 // contract, stages, quality check, handover, salary, payout.
 import { type Page } from '@playwright/test';
 import { test } from '../shard';
-import { openApp, setRun, out, save, chk, txt, go, shot, contractSigned, liveDocs, brief } from './common';
+import { openApp, setRun, out, save, chk, txt, go, shot, contractSigned, liveDocs, brief, toActButton, pressAct } from './common';
+import { pickService } from '../../pickService';
 
 test('release write flow', { tag: ['@screens-clients', '@screens-orders', '@screens-payouts'] }, async () => {
   setRun('write');
@@ -30,8 +31,7 @@ test('release write flow', { tag: ['@screens-clients', '@screens-orders', '@scre
   });
   await flow('write flow: order with a contractor on the stage', async () => {
     const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill(SERVICE);
-    await p.getByRole('button').filter({ hasText: SERVICE }).filter({ hasText: '₽' }).first().click();
-    await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+    await pickService(p, new RegExp(`${SERVICE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*₽`));
     await p.getByRole('button', { name: 'Далее' }).click();
     await p.getByText('Стадии и исполнители').waitFor({ timeout: 15000 });
     await p.getByRole('button', { name: /Исполнитель/ }).nth(1).click();
@@ -47,6 +47,12 @@ test('release write flow', { tag: ['@screens-clients', '@screens-orders', '@scre
   await flow('write flow: contract signed with a photo', async () => {
     await contractSigned(p, oid);
     return brief(await liveDocs(oid, 'contract'));
+  });
+  // from 1.5 an undone inspection refuses the jump to «Проверка» («Сначала проведите осмотр»), so it is done first
+  await flow('write flow: inspection done', async () => {
+    await pressAct(p, await toActButton(p, oid));
+    await p.getByText(/Осмотр успешно завершен|Осмотр сохран/).first().waitFor({ timeout: 10000 });
+    return 'inspection act composed, completion screen shown';
   });
   await flow('write flow: stages to quality check', async () => {
     await go(p, '/orders/' + oid, 5000);

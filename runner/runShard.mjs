@@ -9,6 +9,8 @@
 // the native-only steps a walk stopped at (kind and step, read from its evidence). The output and the evidence stay on the machine. --dry walks nothing on the stand (P58_CDP_URL and P58_DRY_URL, or their iOS twins)
 // and its result says «DRY», which the verdict never takes as green.
 //
+// A run of named specs (the input «only», here ONLY) gives each job one spec: job i of a lane walks the i-th of the list.
+//
 // A job of release-web or release-app walks groups of tests/stand-pass/release, each at one width, one after another, by the kit's own
 // runner (release/group.ts): it makes the studio of the group, walks its steps and writes result.json and made.json into a folder of
 // its own, $RUNNER_TEMP/release/<group>-<width>. The report of the job names each unit and each step with its verdict and seconds.
@@ -18,7 +20,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { STAND_SECRETS, parseStandEnv } from './fetchInputs.mjs';
-import { KIT_DIR, PLATFORMS, isRelease, kitSpecs, laneSpecs, parseShard, platformMap, readStops, readWeights, releaseKit, splitShards, unitKey, unitOf } from './kitShard.mjs';
+import { KIT_DIR, PLATFORMS, isRelease, kitSpecs, laneSpecs, namedJobs, parseShard, platformMap, readStops, readWeights, releaseKit, splitShards, unitKey, unitOf } from './kitShard.mjs';
 import { firstLine, redact } from './redact.mjs';
 
 /** The name every studio of a run starts with: a run deletes no other (cleanStudio.mjs). */
@@ -291,8 +293,11 @@ export async function main(argv, { root = process.cwd(), env: outer = process.en
   const { i, n } = parseShard(shard);
   const temp = outer.RUNNER_TEMP;
   if (!temp) throw new Error('shard: RUNNER_TEMP is not set');
+  if (isRelease(lane) && outer.ONLY) throw new Error('shard: a release lane walks no named spec');
   if (isRelease(lane)) return releaseJob({ lane, i, n, dry, root, outer, out, group, sleep });
-  const specs = splitShards(laneSpecs(root, lane), n, readWeights(path.join(root, 'weights.json')))[i - 1];
+  const named = outer.ONLY ? namedJobs(root, outer.ONLY, lane) : null;
+  if (named && named.n !== n) throw new Error(`shard: ${named.n} named spec(s), and this job is ${i}/${n}`);
+  const specs = named ? [named.specs[i - 1]] : splitShards(laneSpecs(root, lane), n, readWeights(path.join(root, 'weights.json')))[i - 1];
   const secrets = [];
   const say = (line) => out(redact(line, secrets));
   let rows = specs.map((spec) => ({ spec, verdict: 'NOT RUN', seconds: 0, why: null, notExercised: null }));

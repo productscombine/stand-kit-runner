@@ -99,7 +99,9 @@ async function docsOrder(p: Page, i: number) {
     await go(p, '/settings/sync', 2500); const sy = await txt(p); await shot(p, `${i}-ct-sync`);
     chk(`${n} contract print: the sync screen shows the paper waiting, nothing lost`, /Документ|Договор|ждёт|Ожида|очеред/i.test(sy) && !/Что-то пошло не так/.test(sy), sy.slice(0, 300));
     const d = await waitDoc(p, oid, 'contract', 'printed');
-    await go(p, `/orders/${oid}/documents/contract`, 4000); const t = await txt(p);
+    await go(p, `/orders/${oid}/documents/contract`, 4000);
+    // the server has the paper before the phone has its answer (the network is held slow): the photo step comes with the answer
+    let t = await txt(p); for (let k = 0; k < 15 && !/Сфотографир/.test(t); k++) { await p.waitForTimeout(2000); t = await txt(p); }
     chk(`${n} contract print ${slow ? 'slow' : 'retry after 500'}: goes through by itself, one printed contract, photo step`, d.length === 1 && d[0].status === 'printed' && /Напечатан/.test(t) && /Сфотографир/.test(t) && (slow || F.failedPrints - failedBefore === 2), `500s served ${F.failedPrints - failedBefore} | server ${brief(d)} | ${t.slice(0, 180)}`);
     healAll();
     const picked = await pickFile(p, 'contract', 10000);
