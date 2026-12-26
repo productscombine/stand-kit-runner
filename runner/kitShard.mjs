@@ -26,7 +26,7 @@ export const LANES = Object.freeze({ web: 10, app: 20, ios: 5 });
  * width of widths.ts, not a spec. No job holds more than UNITS_MAX of them, as a job ends at 6 hours, and all the jobs of a run stay
  * under the 100 that one answer of the GitHub API lists (scripts/kitShard.mjs --status).
  */
-export const RELEASE_LANES = Object.freeze({ 'release-web': 34, 'release-app': 14 });
+export const RELEASE_LANES = Object.freeze({ 'release-web': 40, 'release-app': 20 });
 export const UNITS_MAX = 4;
 /** Every lane of a run with its number of jobs. */
 export const RUN_LANES = Object.freeze({ ...LANES, ...RELEASE_LANES });

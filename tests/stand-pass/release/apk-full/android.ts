@@ -95,6 +95,8 @@ export async function signOutNative(p: Page): Promise<{ ok: boolean; dialog: boo
   await p.waitForTimeout(2500); await dismissNotices(p); await skipIntro(p);
   const btn = p.getByRole('button', { name: /Выйти из аккаунта/ }).first();
   if (!(await btn.isVisible().catch(() => false))) { await btn.scrollIntoViewIfNeeded().catch(() => {}); }
+  // nobody signed in: /settings leads to the login form, nothing is left to sign out (ios/signin.ts says the same)
+  if (!(await btn.isVisible().catch(() => false)) && await p.getByPlaceholder('Логин').isVisible().catch(() => false)) return { ok: true, dialog: false, note: 'signed out already' };
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: 'no «Выйти из аккаунта» button on /settings: ' + (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
   await btn.click();
   const { ok: out, dialog } = await leaveAccount(p);

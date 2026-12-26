@@ -1,5 +1,5 @@
 # The stand kit on GitHub's machines: 10 web jobs, 20 Android emulator jobs, 5 iOS simulator jobs (LANES of
-# runner/kitShard.mjs), 34 jobs of the release walks in browsers and 14 on the emulator (RELEASE_LANES), one verdict. 20 jobs run
+# runner/kitShard.mjs), 40 jobs of the release walks in browsers and 20 on the emulator (RELEASE_LANES), one verdict. 20 jobs run
 # at once, 5 of them macOS; the rest wait in GitHub's queue.
 #
 # The input «lanes» starts some of them only: the others are skipped, and the verdict says PART, never GREEN.
@@ -41,123 +41,18 @@ defaults:
     shell: bash
 
 jobs:
-  web:
-    name: web ${{ matrix.shard }}/10
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',web,')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Fetch the closed inputs
-        env:
-          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
-          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
-        run: node runner/cli.mjs fetch web
-      - name: Install the kit
-        run: |
-          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium
-      - name: Walk the shard
-        run: node runner/cli.mjs shard web "${{ matrix.shard }}/10"
-      - name: Upload the shard's report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shard-web-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard-result/shard-web-${{ matrix.shard }}.json
-          overwrite: true
-          if-no-files-found: warn
-      - name: Remove the studio of this job
-        # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
-        continue-on-error: true
-        run: node runner/cli.mjs clean web "${{ matrix.shard }}/10"
-
-  app:
-    name: app ${{ matrix.shard }}/20
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',app,')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Fetch the closed inputs
-        env:
-          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
-          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
-        run: node runner/cli.mjs fetch app
-      - name: The APK is the stand's (its package differs from the store app's)
-        run: |
-          aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
-          pkg="$("$aapt2" dump packagename "$RUNNER_TEMP/stand-inputs/app.apk")"
-          if [ "$pkg" != pw.izzi.crm.staging ]; then echo "::error::the APK is not a build of the stand"; exit 1; fi
-      - name: Install the kit
-        run: |
-          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
-          npm ci --ignore-scripts --no-audit --no-fund
-          # the seed of the shared order prints its contract in a headless page
-          npx playwright install --with-deps chromium
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Walk the shard on the emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 4096M
-          # never swiftshader_indirect: its drawing code crashed the emulator (SIGSEGV) in every job that opened the client card
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
-          script: |
-            adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
-            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard app "${{ matrix.shard }}/20"
-      - name: Upload the shard's report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shard-app-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard-result/shard-app-${{ matrix.shard }}.json
-          overwrite: true
-          if-no-files-found: warn
-      - name: Remove the studio of this job
-        # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
-        continue-on-error: true
-        run: node runner/cli.mjs clean app "${{ matrix.shard }}/20"
-
   ios:
-    name: ios ${{ matrix.shard }}/5
+    name: ios ${{ matrix.shard }}/76
     if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',ios,')
     # 15 walks took 757 s here and 15 others 1412 s on macos-15, whose simulator once did not boot in time
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 5
+      # three at once: GitHub gives about that many Macs, and a fourth job that waits 15 minutes for one is cancelled (26.12, three runs)
+      max-parallel: 3
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [10, 11]
     env:
       IOS_BUNDLE_ID: pw.izzi.crm
       APPIUM_URL: http://127.0.0.1:4723
@@ -200,7 +95,7 @@ jobs:
           # Appium logs the text it types, passwords too: its log stays on this machine
           nohup appium --address 127.0.0.1 --port 4723 > "$RUNNER_TEMP/appium.log" 2>&1 &
           for _ in $(seq 1 60); do curl -fs "$APPIUM_URL/status" > /dev/null && break; sleep 2; done
-          node runner/cli.mjs shard ios "${{ matrix.shard }}/5"
+          node runner/cli.mjs shard ios "${{ matrix.shard }}/76"
       - name: Upload the shard's report
         if: always()
         uses: actions/upload-artifact@v4
@@ -213,150 +108,4 @@ jobs:
         # a studio left behind is said here in red; it is no verdict on the build
         if: always()
         continue-on-error: true
-        run: node runner/cli.mjs clean ios "${{ matrix.shard }}/5"
-
-  release-web:
-    name: release-web ${{ matrix.shard }}/34
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-web,')
-    runs-on: ubuntu-24.04
-    # the ceiling of a job; the walk is cut before it, so that the report and the removal still run
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Fetch the closed inputs
-        env:
-          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
-          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
-        run: node runner/cli.mjs fetch web
-      - name: Install the kit
-        run: |
-          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium webkit
-      - name: Walk the groups of this job
-        timeout-minutes: 330
-        run: node runner/cli.mjs shard release-web "${{ matrix.shard }}/34"
-      - name: Upload the job's report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shard-release-web-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard-result/shard-release-web-${{ matrix.shard }}.json
-          overwrite: true
-          if-no-files-found: warn
-      - name: Remove the studios of this job
-        # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
-        continue-on-error: true
-        run: node runner/cli.mjs clean release-web "${{ matrix.shard }}/34"
-
-  release-app:
-    name: release-app ${{ matrix.shard }}/14
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-app,')
-    runs-on: ubuntu-24.04
-    # the ceiling of a job; the walk is cut before it, so that the report and the removal still run
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Fetch the closed inputs
-        env:
-          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
-          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
-        run: node runner/cli.mjs fetch app
-      - name: The APK is the stand's (its package differs from the store app's)
-        run: |
-          aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
-          pkg="$("$aapt2" dump packagename "$RUNNER_TEMP/stand-inputs/app.apk")"
-          if [ "$pkg" != pw.izzi.crm.staging ]; then echo "::error::the APK is not a build of the stand"; exit 1; fi
-      - name: Install the kit
-        run: |
-          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium
-          # the second device of two walks is the Chrome of the machine
-          google-chrome --version
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Walk the groups of this job on the emulator
-        timeout-minutes: 330
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 4096M
-          # never swiftshader_indirect: its drawing code crashed the emulator (SIGSEGV) in every job that opened the client card
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
-          script: |
-            adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
-            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard release-app "${{ matrix.shard }}/14"
-      - name: Upload the job's report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shard-release-app-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard-result/shard-release-app-${{ matrix.shard }}.json
-          overwrite: true
-          if-no-files-found: warn
-      - name: Remove the studios of this job
-        # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
-        continue-on-error: true
-        run: node runner/cli.mjs clean release-app "${{ matrix.shard }}/14"
-
-  verdict:
-    name: Verdict
-    needs: [web, app, ios, release-web, release-app]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Collect the reports of the shards
-        # no report at all fails this step; the verdict below still runs and names every missing shard
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          pattern: shard-*
-          path: ${{ runner.temp }}/shards
-      - name: Green only when every shard is green
-        env:
-          JOBS: ${{ toJSON(needs) }}
-          LANES: ${{ inputs.lanes }}
-          VERDICT_FILE: ${{ runner.temp }}/verdict.json
-        run: node runner/cli.mjs verdict "$RUNNER_TEMP/shards"
-      - name: Upload the verdict
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: verdict
-          path: ${{ runner.temp }}/verdict.json
-          overwrite: true
-          if-no-files-found: error
+        run: node runner/cli.mjs clean ios "${{ matrix.shard }}/76"

@@ -173,7 +173,8 @@ export async function orderWalk(p: Page, id: string, account: StandAccount, body
   out.endedAt = new Date().toISOString(); save();
   if (err) throw err;
   const bad = out.checks.filter((c: Check) => c.verdict === 'FAIL');
-  if (bad.length) throw new Error(`${id}: ${bad.length} check(s) failed: ${bad.map((c: Check) => c.name).join('; ')}`);
+  // what each check saw goes with its name: a machine whose evidence is not kept says no more than this line
+  if (bad.length) throw new Error(`${id}: ${bad.length} check(s) failed: ${bad.map((c: Check) => (c.note ? `${c.name} [${String(c.note).slice(0, 90)}]` : c.name)).join('; ')}`);
   if (!out.checks.some((c: Check) => c.verdict === 'PASS')) throw new Error(`${id}: no check ran; a green must have checked something`);
 }
 
