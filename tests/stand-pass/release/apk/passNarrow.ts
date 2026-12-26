@@ -4,7 +4,9 @@
 // P14_STUDIO = the folder narrow/seed.ts printed; P14_TAG names the evidence (the build under test); P14_W = widths;
 // P14_PARTS = a slice. Evidence: apk-narrow-<tag>.json (checks, audit findings, text geometry per screen) + shots.
 import { type Page } from '@playwright/test';
+import { deviceSizes } from '../deviceSize';
 import { test } from '../shard';
+import { walkWidths } from '../widths';
 import { studioAccount } from '../accounts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,13 +16,13 @@ import { out, setRun, save, chk, note, txt, shot, go, DIR, sleep } from './commo
 
 const SD = process.env.P14_STUDIO!;
 const TAG = process.env.P14_TAG || 'build';
-const WIDTHS = (process.env.P14_W || '320,360,375,412').split(',').map(Number);
+const WIDTHS = process.env.P14_W ? process.env.P14_W.split(',').map(Number) : walkWidths([320, 360, 375, 412]);
 const SIZE: Record<number, string> = { 320: '960x2000', 360: '1080x2220', 375: '1125x2436', 412: '1236x2745' };
 const PARTS = (process.env.P14_PARTS || '').split(',').filter(Boolean);
 const readJson = (f: string) => JSON.parse(fs.readFileSync(path.join(SD, f), 'utf8'));
 
 async function width(p: Page, w: number) {
-  adb('shell', 'wm', 'density', '480'); adb('shell', 'wm', 'size', SIZE[w]);
+  await deviceSizes(); adb('shell', 'wm', 'density', '480'); adb('shell', 'wm', 'size', SIZE[w]);
   for (let i = 0; i < 20; i++) { await p.waitForTimeout(500); if (await p.evaluate(() => innerWidth) === w) break; }
   await p.waitForTimeout(700);
   const got = await p.evaluate(() => innerWidth); if (got !== w) throw new Error(`viewport is ${got}, asked ${w}`);

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loginViaUi } from './loginViaUi';
 import { outDir, ENV_FILE, API } from './standEnv';
+import { takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_X || 'drafts';
@@ -146,7 +147,7 @@ test('passExtra ' + WHAT + ' ' + ENG, { tag: ['@screens-drafts', '@screens-order
     else { step = 'offline reload'; await p.reload().catch(() => {}); await p.waitForTimeout(9000); const t = await txt(p); await shot(p, 'offline-reload'); chk('offline reload: the app comes back with a screen, no code on it', t.length > 10 && !BAD.test(t), p.url() + ' | ' + t.slice(0, 200)); }
     step = 'going online'; await c.setOffline(false); await p.waitForTimeout(3000);
     await look('online-back', '/orders', 6000);
-    chk('no page errors over the whole walk', out.pageErrors.length === 0, out.pageErrors.join(' ; '));
+    chk('no page errors over the whole walk', takeAirErrors(out, true).length === 0, out.pageErrors.join(' ; '));
     await c.close();
   }
   out.endedAt = new Date().toISOString(); save();

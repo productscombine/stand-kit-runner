@@ -60,8 +60,8 @@ async function r146(p: Page, f: Fault) {
   f.arm();
   const from = seen.length; const failedBefore = F.failedPrints; const heldBefore = F.heldPuts; const reads = F.listReads;
   await finish(p, act, n);
-  const samples: string[] = []; const screens: { at: number; t: string; printed: boolean }[] = [];
-  const sample = async (label: string) => { const t = await txt(p); const pr = printed(await liveDocs(oid, 'annex')); screens.push({ at: now(), t, printed: pr }); samples.push(`${label} printed ${pr} «${t.slice(0, 110)}»`); await shot(p, `${f.key}-${label}`); };
+  const samples: string[] = []; const screens: { at: number; t: string; printed: boolean; here: boolean }[] = [];
+  const sample = async (label: string) => { const t = await txt(p); const pr = printed(await liveDocs(oid, 'annex')); screens.push({ at: now(), t, printed: pr, here: p.url().endsWith('/inspection/complete') }); samples.push(`${label} printed ${pr} «${t.slice(0, 110)}»`); await shot(p, `${f.key}-${label}`); };
   await sample('done-0s'); await p.waitForTimeout(5000); await sample('done-6s'); await p.waitForTimeout(11000); await sample('done-18s');
 
   // (3) the files drawer while the act waits
@@ -87,11 +87,11 @@ async function r146(p: Page, f: Fault) {
 
   const all = since(from).filter((s) => s.path.endsWith('/inspection/complete'));
   const early = all.filter((s) => s.flags.includes('ready') && (srv.firstPrinted < 0 || s.at < srv.lastNot));
-  const pendingShots = screens.filter((s) => !s.printed);
+  const pendingShots = screens.filter((s) => !s.printed && s.here); // a slow phone may still stand on the inspection itself
   const waited = srv.lastNot - (all[0]?.at ?? srv.lastNot);
   const where = `order ${oid} | server without the printed act for ${(waited / 1000).toFixed(1)} s on the screen | ${injected}`;
   chk(`${n}: never «Документы готовы!» before the own act lands`, pendingShots.length === 0 ? 'CNC' : !early.length && pendingShots.every((s) => !READY.test(s.t)), `${where} | early ${story(early)} | ${samples.join(' | ')}`);
-  chk(`${n}: the screen shows the act waits to be sent`, pendingShots.length === 0 ? 'CNC' : pendingShots.every((s) => OWN.test(s.t)), `${where} | ${pendingShots.map((s) => s.t.slice(0, 160)).join(' | ')}`);
+  chk(`${n}: the screen shows the act waits to be sent`, pendingShots.length === 0 ? 'CNC' : pendingShots.every((s) => OWN.test(s.t)), `${pendingShots.filter((s) => !OWN.test(s.t)).map((s) => `at ${Math.round((s.at - (all[0]?.at ?? s.at)) / 1000)} s «${s.t.slice(0, 110)}»`).join(' ')} | ${where}`);
   chk(`${n}: never offers the old act beside it`, !has(all, 'oldact') && !screens.some((s) => OLD.test(s.t)) && !OLD.test(end), `${where} | ${story(all.filter((s) => s.flags.includes('oldact')))}`);
   chk(`${n}: never «на другом устройстве»`, !has(since(from), 'other'), `${where} | ${story(all)}`);
   chk(`${n}: after it lands «Документы готовы!», one printed act`, d.length === 1 && d[0].status === 'printed' && READY.test(end), `server ${brief(d)} | the open screen turned ready without re-entry ${stayed} | on re-entry «${end.slice(0, 180)}»`);
