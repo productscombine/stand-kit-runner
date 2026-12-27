@@ -63,17 +63,17 @@ cmd /d /s /c "start `"Seat A`" /min `"$wt`" --pos 9000,9000 -w new --title `"Sea
 $env:TRIAL_DIRTY = 'second'
 $h = $null; $fg0 = [W]::GetForegroundWindow(); $seen = @(); foreach ($i in 1..300) { $f = [W]::GetForegroundWindow(); $h = Hwnd 'Seat A'; if ($h) { $seen += "rect=$([W]::Rect($h)) front=$($f -eq $h)"; if ($i -gt 1 -and $seen.Count -ge 6) { break } }; Start-Sleep -Milliseconds 40 }
 $seen | ForEach-Object { "T1 $_" }; "T2 park $([W]::Park($h))"; Start-Sleep 2; "T3 $([W]::All() -match 'Seat A') rect=$([W]::Rect($h)) front=$([W]::GetForegroundWindow() -eq $h) kept=$([W]::GetForegroundWindow() -eq $fg0)"; [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep 1; "T4 restored rect=$([W]::Rect($h))"; [W]::ShowWindow($h, 6) | Out-Null
-cmd /d /s /c "start `"Seat B`" /min `"$wt`" --pos 9000,9000 -w new --title `"Seat B`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js b"
-cmd /d /s /c "start `"Seat C`" /min `"$node`" C:\t\app.js c"
-Start-Sleep 10; Show-Windows 'after the start'
-Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'WindowsTerminal|OpenConsole|conhost|node.exe' } | ForEach-Object { "PROC $($_.Name) $($_.ProcessId) parent $($_.ParentProcessId)" }
-foreach ($n in 'a','b','c') { "ENV $n $(Get-Content "C:\t\$n.env" -Raw -ErrorAction SilentlyContinue)" }
-foreach ($n in 'a','b','c') { $p = Get-Content "C:\t\$n.pid" -ErrorAction SilentlyContinue; if ($p) { "SCREEN $n $([ScreenOf]::Read([uint32]$p))" } }
-Try-Paste 'a' 'Seat A'; Try-Paste 'b' 'Seat B'; Try-Paste 'c' 'Seat C'
-[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-$h = Hwnd 'Seat A'; [W]::ShowWindow($h, 9) | Out-Null; [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1; Remove-Item C:\t\a.keys -ErrorAction SilentlyContinue; [System.Windows.Forms.SendKeys]::SendWait('^c'); Start-Sleep 1; "CTRLC-NO-SELECTION a $(Get-Content C:\t\a.keys -Raw -ErrorAction SilentlyContinue)"; [W]::ShowWindow($h, 6) | Out-Null
-foreach ($n in 'a','c') { $p = Get-Content "C:\t\$n.pid" -ErrorAction SilentlyContinue; if ($p) { "SCREEN2 $n $([ScreenOf]::Read([uint32]$p))" } }
-taskkill /PID (Get-Content C:\t\b.pid) /T /F | Out-Null; Start-Sleep 3; Show-Windows 'after the end of b'
-"B-CLOSED $(-not (Hwnd 'Seat B'))"
-Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'WindowsTerminal|node.exe' } | ForEach-Object { "PROC2 $($_.Name) $($_.ProcessId) $([int]($_.WorkingSetSize/1MB)) MB $($_.CommandLine)" }
+
+# a second program goes into the window that is down already: does it come up or take the front?
+Start-Process notepad; Start-Sleep 3; $np = (Get-Process notepad | Select-Object -First 1).MainWindowHandle; [System.Windows.Forms.SendKeys]::SendWait('%'); [W]::SetForegroundWindow($np) | Out-Null; [System.Windows.Forms.SendKeys]::SendWait('typing'); Start-Sleep -Milliseconds 300
+function Watch-It($what, $title, $n) { $up = 0; $front = 0; $lost = 0; foreach ($i in 1..$n) { foreach ($l in [W]::All()) { if ($l -match 'CASCADIA' -and $l -notmatch 'hosted-compute|powershell') { $q = [IntPtr][int64]($l.Split('|')[0]); if ($l -match 'min=False') { $up += 1 }; if ([W]::GetForegroundWindow() -eq $q) { $front += 1 } } }; if ([W]::GetForegroundWindow() -ne $np) { $lost += 1 }; Start-Sleep -Milliseconds 20 }; "WATCH $what up=$up front=$front frontlost=$lost of $n" }
+"NOTEPAD front=$([W]::GetForegroundWindow() -eq $np)"
+Watch-It 'quiet' '' 30
+cmd /d /s /c "start `"x`" /min `"$wt`" -w izw new-tab --title `"Seat N1`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js n1"
+Watch-It 'new named window' '' 150; [W]::All() | ForEach-Object { "  $_" }
+foreach ($l in [W]::All()) { if ($l -match 'Seat N1') { [W]::Park([IntPtr][int64]($l.Split('|')[0])) | Out-Null } }; Start-Sleep 1; [W]::SetForegroundWindow($np) | Out-Null; [System.Windows.Forms.SendKeys]::SendWait('typing'); "NOTEPAD front=$([W]::GetForegroundWindow() -eq $np)"
+cmd /d /s /c "start `"x`" /min `"$wt`" -w izw new-tab --title `"Seat N2`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js n2"
+Watch-It 'tab into the window that is down' '' 200; Show-Windows 'after the tab'
+foreach ($n in 'n1','n2') { $p = Get-Content "C:\t\$n.pid" -ErrorAction SilentlyContinue; if ($p) { "SCREEN $n $([ScreenOf]::Read([uint32]$p))" } else { "SCREEN $n NONE" } }
+taskkill /PID (Get-Content C:\t\n1.pid) /T /F | Out-Null; Start-Sleep 2; Show-Windows 'after the end of n1'
 exit 0
