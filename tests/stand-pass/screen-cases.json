@@ -1184,6 +1184,19 @@
         "android": "run"
       },
       "walks": "CLI-ZERO-001E (1.5): owner, no way to the server: a planned call, a second car and a tick survive the kill of the app and reach the server"
+    },
+    {
+      "id": "photo-sent",
+      "spec": "ntwalk-photo-sent.spec.ts",
+      "title": "photo-sent web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "ORD-PHOTO-001E (1.5, build 9): owner, one photo of an inspection point is on the server within 3 minutes; if not, the word of the app's queue and of the phone's uploader"
     }
   ],
   "screens": {
@@ -1402,7 +1415,8 @@
     ],
     "src/app/components/orders/inspection/OrderInspectionCheckpointRoute.tsx": [
       "p77-web",
-      "p77v-video"
+      "p77v-video",
+      "photo-sent"
     ],
     "src/app/components/orders/inspection/OrderInspectionCompleteRoute.tsx": [
       "ord-insp-complete"
