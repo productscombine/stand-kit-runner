@@ -39,7 +39,10 @@ Add-Type -TypeDefinition $src
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class W { delegate bool P(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder b, int n);
+public static class W { [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; } [StructLayout(LayoutKind.Sequential)] public struct PL { public int len, flags, show; public int x1, y1, x2, y2; public R n; }
+ [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PL p); [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref PL p); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+ public static string Rect(IntPtr h) { R r; GetWindowRect(h, out r); return r.L + "," + r.T + "," + r.Ri + "," + r.B; }
+ public static bool Park(IntPtr h) { var p = new PL(); p.len = Marshal.SizeOf(p); GetWindowPlacement(h, ref p); int w = p.n.Ri - p.n.L, t = p.n.B - p.n.T; p.n.L = 80; p.n.T = 60; p.n.Ri = 80 + w; p.n.B = 60 + t; p.show = 7; p.flags = 0; return SetWindowPlacement(h, ref p); } delegate bool P(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder b, int n);
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  public static List<string> All() { var r = new List<string>(); EnumWindows((h, l) => { if (!IsWindowVisible(h)) return true; var t = new StringBuilder(300); var c = new StringBuilder(300); GetWindowTextW(h, t, 300); GetClassNameW(h, c, 300); uint p; GetWindowThreadProcessId(h, out p); var s = c.ToString(); if (s.Contains("CASCADIA") || s.Contains("ConsoleWindow")) r.Add(h.ToInt64() + "|" + s + "|" + t + "|min=" + IsIconic(h) + "|pid=" + p); return true; }, IntPtr.Zero); return r; } }
@@ -56,10 +59,11 @@ function Try-Paste($name, $title) {
 }
 $env:TRIAL_DIRTY = 'parent'
 "@set TRIAL_MARK=yes`r`n@`"$node`" C:\t\app.js a" | Set-Content -Encoding ascii C:\t\a.cmd
-cmd /d /s /c "start `"Seat A`" /min `"$wt`" -w new --title `"Seat A`" --suppressApplicationTitle -d C:\t C:\t\a.cmd"
+cmd /d /s /c "start `"Seat A`" /min `"$wt`" --pos 9000,9000 -w new --title `"Seat A`" --suppressApplicationTitle -d C:\t C:\t\a.cmd"
 $env:TRIAL_DIRTY = 'second'
-1..12 | ForEach-Object { Start-Sleep -Milliseconds 500; "T$_ $([W]::All() -match 'Seat A' -replace '^\d+\|CASCADIA_HOSTING_WINDOW_CLASS','')" }
-cmd /d /s /c "start `"Seat B`" /min `"$wt`" -w new --title `"Seat B`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js b"
+$h = $null; $fg0 = [W]::GetForegroundWindow(); $seen = @(); foreach ($i in 1..300) { $f = [W]::GetForegroundWindow(); $h = Hwnd 'Seat A'; if ($h) { $seen += "rect=$([W]::Rect($h)) front=$($f -eq $h)"; if ($i -gt 1 -and $seen.Count -ge 6) { break } }; Start-Sleep -Milliseconds 40 }
+$seen | ForEach-Object { "T1 $_" }; "T2 park $([W]::Park($h))"; Start-Sleep 2; "T3 $([W]::All() -match 'Seat A') rect=$([W]::Rect($h)) front=$([W]::GetForegroundWindow() -eq $h) kept=$([W]::GetForegroundWindow() -eq $fg0)"; [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep 1; "T4 restored rect=$([W]::Rect($h))"; [W]::ShowWindow($h, 6) | Out-Null
+cmd /d /s /c "start `"Seat B`" /min `"$wt`" --pos 9000,9000 -w new --title `"Seat B`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js b"
 cmd /d /s /c "start `"Seat C`" /min `"$node`" C:\t\app.js c"
 Start-Sleep 10; Show-Windows 'after the start'
 Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'WindowsTerminal|OpenConsole|conhost|node.exe' } | ForEach-Object { "PROC $($_.Name) $($_.ProcessId) parent $($_.ParentProcessId)" }
