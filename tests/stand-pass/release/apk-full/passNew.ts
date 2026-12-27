@@ -6,6 +6,7 @@ import { type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { openWebView, signInNative, devShot, adbFacts, adb, dismissNotices, PKG, ACTIVITY } from './android';
+import { notDeath } from '../../android';
 import { DIR, W, env, pairCred, freshCred, APK } from './common';
 import path from 'node:path';
 import os from 'node:os';
@@ -54,7 +55,7 @@ async function wizard(p: Page, o: { phone: string; last: string; plate?: string;
 /** rows of the originals store (IndexedDB), with their size */
 const originals = (p: Page) => p.evaluate(async () => { const names = (await indexedDB.databases()).map((d) => d.name || ''); const pn = names.find((n) => /photos|original/i.test(n)); if (!pn) return { names, rows: [] as any[] }; const db: IDBDatabase = await new Promise((res, rej) => { const r = indexedDB.open(pn); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); const rows: any[] = []; for (const s of Array.from(db.objectStoreNames)) { const all: any[] = await new Promise((res) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => res(r.result as any[]); r.onerror = () => res([]); }); for (const x of all) { const o = x?.original ?? x?.blob ?? x?.value ?? x; rows.push({ s, bytes: o?.size ?? o?.byteLength ?? (typeof o === 'string' ? o.length : 0), keys: Object.keys(x ?? {}).join(',') }); } } db.close(); return { db: pn, names, rows }; }).catch((e) => ({ names: [] as string[], rows: [] as any[], err: String(e) }));
 const settle = async (ms: number) => new Promise((r) => setTimeout(r, ms));
-const waitWebView = async () => { for (let i = 0; i < 40; i++) { try { const r = await openWebView(); return r; } catch { await settle(3000); } } throw new Error('WebView never came back'); };
+const waitWebView = async () => { for (let i = 0; i < 40; i++) { try { const r = await openWebView(); return r; } catch (e) { notDeath(e); await settle(3000); } } throw new Error('WebView never came back'); };
 
 test('p14apk-new ' + WHAT, { tag: ['@screens-clients', '@screens-orders', '@app-order-documents', '@screens-analytics'] }, async () => {
   test.setTimeout(1_700_000);
@@ -62,9 +63,13 @@ test('p14apk-new ' + WHAT, { tag: ['@screens-clients', '@screens-orders', '@app-
   out.device = adbFacts(); save();
   if (WHAT === 'static') {
     // (E) demo: is this a demo build? static look at the APK bundle (no demo pair is typed: a store pair is typed by its owner alone)
-    const apk = APK;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b5full-unz-')).replace(/\\/g, '/');
-    execFileSync(path.join(process.env.SystemRoot || '', 'System32', 'tar.exe'), ['-xf', apk, '-C', dir], { timeout: 120000 });
+    // no file named: the APK that stands on the phone is the one this run walks
+    const onPhone = () => { const at = adb('shell', 'pm', 'path', PKG).split(/\r?\n/)[0].replace('package:', '').trim(); const f = `${dir}.apk`; adb('pull', at, f); return f; };
+    const apk = APK || onPhone();
+    // an APK is a zip: Windows reads it with its own tar, a GitHub machine with unzip
+    if (process.platform === 'win32') execFileSync(path.join(process.env.SystemRoot || '', 'System32', 'tar.exe'), ['-xf', apk, '-C', dir], { timeout: 120000 });
+    else execFileSync('unzip', ['-q', apk, '-d', dir], { timeout: 120000 });
     const hits: string[] = []; const walk = (d: string) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const fp = d + '/' + f.name; if (f.isDirectory()) walk(fp); else if (/\.(js|html|json)$/.test(f.name) && fs.statSync(fp).size < 6e6) { const t = fs.readFileSync(fp, 'utf8'); if (t.includes('izzi.demo.active')) hits.push(fp.replace(dir, '') + ' (demo marker)'); if (/Выйти из демо/.test(t)) hits.push(fp.replace(dir, '') + ' (Выйти из демо)'); } } };
     walk(dir); out.demoHits = hits.slice(0, 10);
     chk('the stage APK bundle carries the demo code (izzi.demo.active)', hits.length > 0, hits.slice(0, 4).join(' ; ') || 'no demo marker in the bundle');

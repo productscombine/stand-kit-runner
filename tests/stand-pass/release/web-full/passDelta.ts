@@ -11,6 +11,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir, ENV_FILE, API } from './standEnv';
+import { takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_B2 || 'phone';
@@ -145,7 +146,9 @@ test('p14b2 ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-drafts',
   if (WHAT === 'body') {
     const A = await api();
     const send = async (route: string, body: string | undefined, ct = 'application/json') => { const r = await fetch(W + route, { method: 'POST', headers: { ...A.H, 'Content-Type': ct }, body }); const t = await r.text(); return { status: r.status, text: t.slice(0, 160) }; };
-    const routes = ['/settings', '/sync/push-batch', '/clients/blacklist-check', '/stage/transition', '/order/accept', '/order/cancel', '/order/inspection', '/order/handover-close', '/order/handover-pay', '/order/number', '/payout/payNow', '/payout/correct', '/period/close', '/studio/timezone', '/order-docs/sign'];
+    const routes = ['/settings', '/sync/push-batch', '/clients/blacklist-check', '/stage/transition', '/order/accept', '/order/cancel', '/order/inspection', '/order/handover-close', '/order/handover-pay', '/order/number', '/payout/payNow', '/payout/correct', '/period/close', '/studio/timezone', '/order-docs/sign',
+      // 1.5: the write routes added since 1.4 (studio-join answers 404 while its switch is off)
+      '/payout/advance', '/payout/adjust', '/payout/part', '/payout/run', '/view-settings', '/studio-join/search', '/studio-join/ask', '/studio-join/cancel'];
     const before: any = await (await fetch(W + '/settings', { headers: A.H })).json();
     const bodies: [string, string | undefined][] = [['empty body', undefined], ['null', 'null'], ['[]', '[]'], ['text "x"', '"x"'], ['broken JSON', '{bad']];
     for (const route of routes) for (const [label, b] of bodies) {
@@ -213,4 +216,6 @@ test('p14b2 ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-drafts',
     const s3 = await formState(); chk('create client via the list button: the form is EMPTY', /\/clients\/create/.test(p.url()) ? isEmpty(s3) : 'CNC', p.url() + ' ' + JSON.stringify(s3));
     await c.close();
   }
+  // a part of the app asked for while this walk holds the air off cannot load: that is the walk's own act
+  takeAirErrors(out, WHAT === 'draft'); save();
 });

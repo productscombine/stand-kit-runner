@@ -8,13 +8,14 @@
 // truth, not the app (R27, nativelead 2971). So a FAIL is a finding to report, never a target to fix the app to; when
 // screens-orders is approved, each Expected is checked against it again.
 export const BASIS = 'Expected observed on the app 26.11 (part8-orders-cases.md); TZ screens-orders draft: a FAIL is a finding, not a fix target';
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { evidence, standAccount, type StandAccount } from './standPass';
-import { NativeOnlyStop, signIn, webFrame } from './kit';
+import { leaveField, NativeOnlyStop, signIn, webFrame } from './kit';
 import { CARD_ORDER, LIST_NO_ACCESS, LIST_SEARCH } from './clientAnchors';
+import { pickService } from './pickService';
 
-export type Check = { name: string; verdict: 'PASS' | 'FAIL' | 'NEED' | 'NOTE'; note?: string; at: string };
+export type Check = { name: string; verdict: 'PASS' | 'FAIL' | 'NEED' | 'NOTE'; note?: string; /** a FAIL: the path and the short text it saw */ saw?: string; at: string };
 
 /** The account of a part 8 walk: the pair owner or the pair seat 2 (STAND_PASS_SECRETS names the pair folder). */
 export const pairOwner = (): StandAccount => standAccount('ntowner2');
@@ -96,7 +97,7 @@ export function clientsNoAccess(p: Page) {
 export async function openClientCard(w: Walk, client: string): Promise<string> {
   const p = w.p;
   await w.need('the client list opened (its search field)', await openClientList(p), (await w.text()).slice(0, 300));
-  await p.getByPlaceholder(LIST_SEARCH).first().fill(client); await p.waitForTimeout(2000);
+  await p.getByPlaceholder(LIST_SEARCH).first().fill(client); await p.waitForTimeout(2000); await leaveField(p);
   const row = p.getByText(client).first();
   await w.need(`the client of p77 a is found by the search («${client}»)`, await row.isVisible().catch(() => false), (await w.text()).slice(0, 300));
   await row.click(); await p.waitForTimeout(3500); await dismissNotices(p);
@@ -116,9 +117,8 @@ export async function newOrderOf(w: Walk, client: string): Promise<string> {
   await p.getByRole('button', { name: CARD_ORDER, exact: true }).first().click({ timeout: 20_000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс');
   await w.need('the order wizard opens on the service step', await s.waitFor({ timeout: 30_000 }).then(() => true, () => false), (await w.text()).slice(0, 300));
-  await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click({ timeout: 15_000 });
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10_000 });
+  await s.click(); await s.fill('Мойка'); await leaveField(p);
+  await pickService(p);
   const create = p.getByRole('button', { name: 'Создать заказ' });
   for (let i = 0; i < 9 && !(await create.isVisible().catch(() => false)); i++) { await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
   await w.need('the wizard reaches «Создать заказ» with no performer added', await create.isVisible().catch(() => false), (await w.text()).slice(0, 300));
@@ -127,6 +127,29 @@ export async function newOrderOf(w: Walk, client: string): Promise<string> {
   const m = new URL(p.url()).pathname.match(/^\/orders\/([^/]+)$/);
   await w.need('the new order opened at /orders/<id>', !!m && m[1] !== 'create', p.url());
   return m![1];
+}
+
+/**
+ * What a failed check saw: the address path and its note, or the text of the screen when it carries none. It goes into the
+ * line the walk ends with, up to 200 characters a check: the evidence file stays on the machine that walked.
+ */
+export async function sawNow(p: Page, note?: string): Promise<string> {
+  let at = '';
+  try { at = new URL(p.url()).pathname; } catch { at = p.url(); }
+  return `${at}: ${(note?.trim() || (await bodyText(p))).replace(/\s+/g, ' ')}`.slice(0, 200);
+}
+/** The line a walk with failed checks ends with: each by name, with what it saw. */
+export const failedLine = (id: string, bad: readonly Pick<Check, 'name' | 'saw'>[]): string =>
+  `${id}: ${bad.length} check(s) failed: ${bad.map((c) => (c.saw ? `${c.name} [saw ${c.saw}]` : c.name)).join('; ')}`;
+
+/** A step of a helper whose press did not land: said by name with the screen it left, and the helper answers false. */
+export async function missed(w: Walk, step: string): Promise<false> {
+  w.note(`did not land: ${step}`, await sawNow(w.p));
+  return false;
+}
+/** Presses `l`; false, said by `missed`, when the press itself fails. */
+export async function press(w: Walk, l: Locator, step: string, ms = 10_000): Promise<boolean> {
+  return l.click({ timeout: ms }).then(() => true, () => missed(w, step));
 }
 
 /** Raw ids, `undefined`, `NaN` or `[object Object]` drawn as text: what no screen of a case may show. */
@@ -140,10 +163,10 @@ export async function orderWalk(p: Page, id: string, account: StandAccount, body
   const out: any = { walk: id, basis, account: account.email, startedAt: new Date().toISOString(), checks: [] as Check[], pageErrors: [] as string[] };
   const save = () => fs.writeFileSync(evidence(`${id}.json`), JSON.stringify(out, null, 1));
   const shot = async (n: string): Promise<void> => { await p.screenshot({ path: evidence(`w-${id}-${n}.png`) }).catch(() => {}); };
-  const rec = (c: Omit<Check, 'at'>) => { out.checks.push({ ...c, at: new Date().toISOString() }); save(); console.log('CHECK', id, c.verdict, c.name, c.note ?? ''); };
+  const rec = (c: Omit<Check, 'at'>) => { out.checks.push({ ...c, at: new Date().toISOString() }); save(); console.log('CHECK', id, c.verdict, c.name, c.note ?? c.saw ?? ''); };
   const w: Walk = {
     p,
-    ok: async (name, pass, note) => { rec({ name, verdict: pass ? 'PASS' : 'FAIL', note }); if (!pass) await shot('fail-' + out.checks.length); },
+    ok: async (name, pass, note) => { const saw = pass ? undefined : await sawNow(p, note); rec({ name, verdict: pass ? 'PASS' : 'FAIL', note, saw }); if (!pass) await shot('fail-' + out.checks.length); },
     need: async (name, met, note) => {
       if (met) return;
       rec({ name, verdict: 'NEED', note }); await shot('need'); out.screen = (await bodyText(p)).slice(0, 800); out.buttons = (await buttons(p)).slice(0, 60); save();
@@ -173,7 +196,7 @@ export async function orderWalk(p: Page, id: string, account: StandAccount, body
   out.endedAt = new Date().toISOString(); save();
   if (err) throw err;
   const bad = out.checks.filter((c: Check) => c.verdict === 'FAIL');
-  if (bad.length) throw new Error(`${id}: ${bad.length} check(s) failed: ${bad.map((c: Check) => c.name).join('; ')}`);
+  if (bad.length) throw new Error(failedLine(id, bad));
   if (!out.checks.some((c: Check) => c.verdict === 'PASS')) throw new Error(`${id}: no check ran; a green must have checked something`);
 }
 
