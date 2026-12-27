@@ -47,6 +47,7 @@ async function standOf({ root, env }) {
   return { load, cfg, api: makeApi(cfg), PAIR_FILES, pairDir, studioMeOrNone };
 }
 
+export const CLEAN_AT_ONCE = 6;
 /** The studios of a release job. One that cannot be removed stops no other; the first reason is thrown at the end. */
 async function cleanRelease({ lane, i, root, env, temp, secrets }) {
   const { prefix } = releaseNames({ env, lane, i });
@@ -65,20 +66,23 @@ async function cleanRelease({ lane, i, root, env, temp, secrets }) {
     return word;
   };
   let gone = 0; const kept = []; const other = new Set();
+  /** The logins of the job, a few at a time: one after another they held the machine for 3.5 to 5.5 minutes. */
+  const asks = [];
   for (const { dir, made: { studios = [], logins = [] } } of units) {
     const files = new Map(unitAccounts(dir).map((a) => [a.email, a.password]));
     for (const p of files.values()) secrets.push(p);
-    for (const email of logins) {
+    for (const email of logins) asks.push(async () => {
       try {
         const word = files.get(email) ?? await ownAgain(email);
-        if (!word) continue;
+        if (!word) return;
         const { studios: seats = [] } = await studioMeOrNone(api, await api.signIn(email, word));
         const own = madeStudios(seats, studios, prefix);
         for (const s of seats) if (!own.includes(s)) other.add(s.studioId);
         for (const s of own) { const why = await remove(cfg, s.studioId, s.studioName); if (why) kept.push(why); else gone += 1; }
       } catch (e) { kept.push(e.message); }
-    }
+    });
   }
+  await Promise.all(Array.from({ length: CLEAN_AT_ONCE }, async () => { for (let ask = asks.shift(); ask; ask = asks.shift()) await ask(); }));
   if (other.size) kept.push(`clean: ${other.size} studio(s) of these logins do not carry a name this job gave: left on the stand`);
   if (kept.length) throw new Error(`${firstLine(kept[0])} (${gone} removed, ${kept.length} fault(s))`);
   return gone;

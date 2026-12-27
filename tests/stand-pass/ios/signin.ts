@@ -32,7 +32,7 @@ export async function signOutIos(p: IosPage): Promise<{ ok: boolean; dialog: boo
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: `no «Выйти из аккаунта» on /settings: ${(await bodyText(p)).slice(0, 200)}` };
   await btn.click();
   const { ok: out, dialog } = await leaveAccount(p);
-  return { ok: out, dialog, note: out ? 'login screen' : `the login field never appeared: ${(await bodyText(p)).slice(0, 200)}` };
+  return { ok: out, dialog, note: out ? 'login screen' : `the login field never appeared, a warning was ${dialog ? 'pressed' : 'never seen'}; the page ends with: ${(await bodyText(p)).slice(-200)}` }; // its end holds the button and an open warning
 }
 
 /** The login of the last successful sign-in (Login.tsx writes izzi.lastLogin): which account the app holds. */

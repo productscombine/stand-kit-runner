@@ -7,7 +7,7 @@ export const BASIS_P11 = 'Expected read from the screens code (part11-cases.md, 
 import { type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import fs from 'node:fs';
-import { go, persistedState, type Walk } from './ordersWalk';
+import { go, missed, persistedState, press, type Walk } from './ordersWalk';
 import { nativeOnlyStep } from './kit';
 import { storedRows, toastSeen, removeByForm, removeListRows } from './settingsWalk';
 
@@ -86,16 +86,14 @@ export async function removeClient(w: Walk, id: string): Promise<boolean> {
   const p = w.p;
   await go(p, `/clients/${id}`, 3500);
   const menu = p.locator('button:has(svg[class*="vertical"])').first();
-  if (!(await menu.isVisible().catch(() => false))) return false;
-  await menu.click(); await p.waitForTimeout(700);
-  await p.getByRole('menuitem', { name: 'Удалить клиента' }).first().click({ timeout: 10_000 }).catch(() => {});
-  await p.waitForTimeout(700);
-  await p.getByRole('alertdialog').getByRole('button', { name: 'Удалить', exact: true }).click({ timeout: 10_000 }).catch(() => {});
+  if (!(await press(w, menu, 'the menu of the client card'))) return false;
+  if (!(await press(w, p.getByRole('menuitem', { name: 'Удалить клиента' }).first(), 'the menu item «Удалить клиента»'))) return false;
+  if (!(await press(w, p.getByRole('alertdialog').getByRole('button', { name: 'Удалить', exact: true }), '«Удалить» of the dialog'))) return false;
   for (let i = 0; i < 15; i++) {
     if (!(await storedRows(p, 'clients')).some((c) => c.id === id)) return true;
     await p.waitForTimeout(1000);
   }
-  return false;
+  return missed(w, 'the removed client leaves the store');
 }
 
 /** Live (active) employees whose name carries the part 11 tag. */
@@ -111,10 +109,9 @@ export async function archiveEmployee(w: Walk, id: string): Promise<boolean> {
   const p = w.p;
   await go(p, `/settings/employees/${id}`, 4000);
   const b = p.getByRole('button', { name: 'Архивировать' }).first();
-  if (!(await b.isVisible().catch(() => false))) return false;
-  await b.click(); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: 'В архив', exact: true }).first().click({ timeout: 10_000 }).catch(() => {});
-  return toastSeen(p, 'Сотрудник в архиве, доступ отозван', 15_000);
+  if (!(await press(w, b, '«Архивировать»'))) return false;
+  if (!(await press(w, p.getByRole('button', { name: 'В архив', exact: true }).first(), '«В архив» of the dialog'))) return false;
+  return (await toastSeen(p, 'Сотрудник в архиве, доступ отозван', 15_000)) || missed(w, 'the toast «Сотрудник в архиве, доступ отозван»');
 }
 
 export type Counts = { clients: number; services: number; categories: number; employees: number; names: Record<string, string[]> };
@@ -166,6 +163,37 @@ export function countDiff(before: Counts, after: Counts): string {
 /** The text of the error toasts on view (sonner). */
 export const toastTexts = async (p: Page): Promise<string[]> =>
   p.locator('[data-sonner-toast]').allInnerTexts().catch(() => []);
+
+/** Every toast that came up from now on until `stop` (a toast lives a few seconds, so a look at the end of a long wait misses it). */
+export function watchToasts(p: Page, ms = 120_000): { stop: () => Promise<string> } {
+  const seen = new Set<string>(); const end = Date.now() + ms; let on = true;
+  const run = (async () => {
+    while (on && Date.now() < end) {
+      for (const t of await toastTexts(p)) if (t.trim()) seen.add(t.replace(/\s+/g, ' ').trim());
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  })();
+  return { stop: async () => { on = false; await run; return [...seen].join(' | ') || 'none'; } };
+}
+
+/**
+ * What the server answered on the requests whose address matches `re`, from now on: status and ms, a failure, or still open.
+ * Never a body and never an address beyond its path. The events are read untyped: no iOS walk calls this (WebDriver has none).
+ */
+export function watchRequests(p: Page, re: RegExp): { open: () => number; said: () => string } {
+  type Req = { url: () => string; failure: () => { errorText: string } | null };
+  const rows = new Map<Req, { at: number; end?: string }>();
+  const ms = (at: number) => `${Date.now() - at} ms`;
+  const on = (event: string, f: (x: any) => void) => (p as unknown as { on: (e: string, h: (x: any) => void) => void }).on(event, f);
+  const done = (r: Req, how: string) => { const row = rows.get(r); if (row && !row.end) row.end = `${how} in ${ms(row.at)}`; };
+  on('request', (r: Req) => { if (re.test(new URL(r.url()).pathname)) rows.set(r, { at: Date.now() }); });
+  on('response', (x: { status: () => number; request: () => Req }) => done(x.request(), String(x.status())));
+  on('requestfailed', (r: Req) => done(r, `failed (${r.failure()?.errorText ?? 'no reason'})`));
+  return {
+    open: () => [...rows.values()].filter((x) => !x.end).length,
+    said: () => [...rows.values()].map((x) => x.end ?? `no answer in ${ms(x.at)}`).join(', ') || 'no request was sent',
+  };
+}
 
 /** Every live client tagged `T11-` is removed (a red run's leftovers and this run's rows); returns how many went. */
 export async function removeT11Clients(w: Walk): Promise<number> {

@@ -5,7 +5,7 @@
 import { test } from './kit';
 import { orderWalk, pairOwner, go, RAW_TEXT } from './ordersWalk';
 import { headingShown, toastSeen } from './settingsWalk';
-import { BASIS_P11, downloaded } from './tailWalk';
+import { BASIS_P11, downloaded, watchRequests, watchToasts } from './tailWalk';
 
 const HEAD: Record<string, string[]> = {
   'Клиенты': ['Фамилия и имя', 'Телефон', 'Способ связи', 'Источник', 'Статус в воронке', 'Машины', 'Создан'],
@@ -29,8 +29,12 @@ test('set-exp web', async ({ app: p }) => {
       await w.ok(`sheet «${sheet}» with the headers of the code`, head.every((h, i) => got[i] === h), got.join(' | '));
     }
     await w.ok('no stack trace in the tables', !STACK.test(JSON.stringify(x?.sheets ?? {})));
+    // what the server answered and which toast came, from the moment of the press: a fall here says why
+    const asked = watchRequests(p, /\/api\/v1\/studio\/export$/); const toasts = watchToasts(p);
     const full = await downloaded(p, () => p.getByRole('button', { name: 'Скачать копию' }).click(), 60_000);
-    await w.ok('«Скачать копию» gives a .json', !!full && /\.json$/i.test(full.name), full?.name);
+    const said = `the export request: ${asked.said()}; toasts: ${await toasts.stop()}`;
+    w.note('the full copy', said);
+    await w.ok('«Скачать копию» gives a .json', !!full && /\.json$/i.test(full.name), `${full ? full.name : 'no file in 60 s'}; ${said}`);
     await w.ok('the copy is JSON with no stack trace', !!full && (() => { try { JSON.parse(full.text); return true; } catch { return false; } })() && !STACK.test(full.text), full?.text.slice(0, 120));
     const done = await toastSeen(p, 'Копия сохранена', 10_000) || await toastSeen(p, 'Копия сохранена не полностью. Повторите позже', 2000);
     await w.ok('toast «Копия сохранена» (or the partial warning)', done);

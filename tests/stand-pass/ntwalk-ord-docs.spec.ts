@@ -4,6 +4,7 @@
 import { test } from './kit';
 import { sharedOpenOrder } from './standPass';
 import { orderWalk, pairOwner, go, RAW_TEXT } from './ordersWalk';
+import { watchRequests } from './tailWalk';
 
 const LOADING = 'Загружаем документы с сервера…';
 const FAILED = 'Не удалось загрузить документы с сервера';
@@ -21,13 +22,16 @@ test('ord-docs web', async ({ app: p }) => {
     await w.ok('online: the list loaded (no failure line, no endless loading)', !t.includes(FAILED) && !t.includes(LOADING), t.slice(0, 200));
     await w.ok('no raw text', !RAW_TEXT.test(t), t.match(RAW_TEXT)?.[0]);
     await w.shot('online');
+    const list = watchRequests(p, /\/order\/[^/]+\/documents$/);
     await p.context().setOffline(true);
     try {
       await go(p, `/orders/${oid}`, 2000);
       await go(p, `/orders/${oid}/documents`, 500, 'Документы');
       const failed = await p.getByText(FAILED).first().waitFor({ timeout: 60_000 }).then(() => true).catch(() => false);
       t = await w.text();
-      await w.ok('offline: the failure is said, not an empty list shown as final', failed, t.slice(0, 300));
+      const said = `the list request: ${list.said()}; still open: ${list.open()}`;
+      w.note('offline: the list request and the screen at the end', `${said}; ${t.slice(0, 300)}`);
+      await w.ok('offline: the failure is said, not an empty list shown as final', failed, `${said}; ${t.slice(0, 300)}`);
       await w.ok('offline: «Повторить» is offered', await p.getByRole('button', { name: 'Повторить' }).first().isVisible().catch(() => false));
       await w.shot('offline');
     } finally { await p.context().setOffline(false); }

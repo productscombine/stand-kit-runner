@@ -122,6 +122,16 @@ export async function webFrame(p: Page): Promise<void> {
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch { /* none */ } });
 }
 
+/**
+ * Before a press that follows a fill on the phone: the field is left and the keyboard has time to go. With the keyboard still
+ * open the screen moves under the finger and the press does not land (set-cls on Android, 25.12). Nothing on the web.
+ */
+export async function leaveField(p: Page): Promise<void> {
+  if (!isNative(p)) return;
+  await p.evaluate(() => { const a = document.activeElement; if (a instanceof HTMLElement) a.blur(); });
+  await p.waitForTimeout(1200);
+}
+
 /** Sign-in on the target: the web login form (e2e loginViaUi), or the app's own form in the WebView (signInNative / signInIos, checked). */
 export async function signIn(p: Page, email: string, password: string): Promise<void> {
   if (!isNative(p)) return loginViaUi(p, email, password);

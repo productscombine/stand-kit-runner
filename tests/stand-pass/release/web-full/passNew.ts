@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir, accountsDir, ENV_FILE, API } from './standEnv';
 import { fileURLToPath } from 'node:url';
+import { takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_NEW || 'blacklist';
@@ -224,7 +225,10 @@ test('p14new ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-orders'
     await A.p.waitForTimeout(1500);
     const press = async (p: Page) => { await actBtn(p).click().catch(() => {}); await p.waitForTimeout(2500); for (const nm of [/Всё равно завершить/, /Продолжить|Всё равно|Завершить/]) { const x = p.getByRole('button', { name: nm }).first(); if (await x.isVisible().catch(() => false)) { await x.click().catch(() => {}); break; } } };
     await Promise.all([press(A.p), press(B.p)]);
-    await A.p.waitForTimeout(25000);
+    // a slow stand prints the act for up to a minute, and the screens are read when it is there, not after a fixed pause
+    const live = await api(); const acts = async () => ((await (await fetch(`${W}/order/${oid}/documents`, { headers: live.H })).json().catch(() => ({}))) as any).documents ?? [];
+    for (let i = 0; i < 40 && !(await acts().catch(() => [])).some((d: any) => d.type === 'annex' && d.status !== 'void'); i++) await A.p.waitForTimeout(3000);
+    await A.p.waitForTimeout(10000);
     const ra = await txt(A.p); const rb = await txt(B.p); await shot(A.p, 'A-after'); await shot(B.p, 'B-after'); out.afterA = ra.slice(0, 500); out.afterB = rb.slice(0, 500);
     const BAD = /document_exists|код:|Напишите в поддержку|Нет контрольной суммы|ещё загружаются|зависло/;
     chk('after the race neither device shows a server code or «Напишите в поддержку»', !BAD.test(ra) && !BAD.test(rb), 'A: ' + ra.slice(0, 220) + ' | B: ' + rb.slice(0, 220));
@@ -255,8 +259,8 @@ test('p14new ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-orders'
     out.idbOffline = await idb(p); chk('offline: the original is in the device store (carbase-photos)', Array.isArray(out.idbOffline) && out.idbOffline.length >= 1, JSON.stringify(out.idbOffline).slice(0, 200));
     // r13-1: open the viewer on a photo with no server link
     const tile = p.getByRole('button', { name: /Открыть фото/ }).first(); await tile.click().catch(() => {}); await p.waitForTimeout(2500); await shot(p, 'viewer-offline');
-    const rep = await p.getByRole('button', { name: /Пожаловаться/ }).count(); const vt = await txt(p);
-    chk('r13-1: no «Пожаловаться» on a photo that has no server link yet', rep === 0 && (await p.locator('.bg-black\\/90').count()) >= 0, 'report buttons ' + rep + ' | ' + vt.slice(0, 160));
+    const viewer = await p.locator('[data-screen-overlay]').first().isVisible().catch(() => false); const rep = await p.getByRole('button', { name: /Пожаловаться/ }).count(); const vt = await txt(p);
+    chk('r13-1: no «Пожаловаться» on a photo that has no server link yet', rep === 0 && viewer, `viewer open ${viewer}, report buttons ` + rep + ' | ' + vt.slice(0, 160));
     await p.keyboard.press('Escape'); await p.waitForTimeout(500);
     await p.waitForTimeout(3000); await c.close();
     ({ c, p } = await open()); await c.setOffline(true);
@@ -304,5 +308,7 @@ test('p14new ' + WHAT + ' ' + ENG, { tag: ['@screens-clients', '@screens-orders'
     else chk('signed photo attached: the act is «Оформлен»/signed on the server', 'CNC', 'no file input «Файл акта выдачи» on the screen after compose: ' + t3.slice(0, 200));
     await ctx.close();
   }
+  // a part of the app asked for while this walk holds the air off cannot load: that is the walk's own act
+  takeAirErrors(out, WHAT === 'offline' || WHAT === 'offphoto');
   out.endedAt = new Date().toISOString(); save();
 });
