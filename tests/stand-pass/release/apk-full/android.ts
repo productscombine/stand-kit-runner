@@ -5,6 +5,8 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { deathOfApp, ownStop, sawApp } from '../../android';
+import { appUp } from '../../appStart';
 import { leaveAccount } from '../../leaveAccount';
 import { adbPath } from '../../standPass';
 
@@ -12,15 +14,16 @@ const ADB = adbPath();
 export const PKG = 'pw.izzi.crm.staging';
 export const ACTIVITY = 'pw.izzi.crm.MainActivity';
 const PORT = Number(process.env.P58_PORT || Number((process.env.ANDROID_SERIAL || 'emulator-5584').split('-')[1]) + 4000);
-export const adb = (...a: string[]) => execFileSync(ADB, ['-s', process.env.ANDROID_SERIAL || 'emulator-5584', ...a], { encoding: 'utf8', maxBuffer: 1e8, timeout: 90_000 });
+export const adb = (...a: string[]) => { ownStop(a, PKG); return execFileSync(ADB, ['-s', process.env.ANDROID_SERIAL || 'emulator-5584', ...a], { encoding: 'utf8', maxBuffer: 1e8, timeout: 90_000 }); };
 
 // P58_CDP_URL (+ P58_DRY_URL) = a DRY RUN of the specs without the emulator: a throwaway desktop Chrome started with --remote-debugging-port, opened on P58_DRY_URL. Never used for a result.
 export async function openWebView(): Promise<{ browser: Browser; ctx: BrowserContext; p: Page }> {
   let url = `http://127.0.0.1:${PORT}`;
   if (process.env.P58_CDP_URL) url = process.env.P58_CDP_URL;
   else {
-    const pid = adb('shell', `pidof ${PKG}`).trim().split(/\s+/)[0];
-    if (!pid) throw new Error('NO-PROCESS: ' + PKG + ' is not running (start it: adb shell am start -n ' + PKG + '/' + ACTIVITY + ')');
+    await deathOfApp(adb, { pkg: PKG, activity: ACTIVITY });
+    const pid = await appUp(adb, { pkg: PKG, activity: ACTIVITY });
+    sawApp(pid);
     adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
   }
   // noDefaults: Playwright leaves the WebView's own settings (downloads, focus, media emulation) alone
@@ -91,10 +94,14 @@ export async function skipIntro(p: Page): Promise<string | null> {
 
 /** the app's own sign-out: Настройки, «Выйти из аккаунта», the warning dialog «Выйти всё равно» when it shows (Part 12). Returns what was seen. */
 export async function signOutNative(p: Page): Promise<{ ok: boolean; dialog: boolean; note: string }> {
+  // nobody is signed in: the sign-in form stands, here or on the way to /settings, and there is nothing to sign out
+  const form = () => p.getByPlaceholder('Логин').isVisible().catch(() => false);
+  if (await form()) return { ok: true, dialog: false, note: 'signed out already' };
   await p.evaluate((u) => { window.history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, '/settings');
   await p.waitForTimeout(2500); await dismissNotices(p); await skipIntro(p);
   const btn = p.getByRole('button', { name: /Выйти из аккаунта/ }).first();
   if (!(await btn.isVisible().catch(() => false))) { await btn.scrollIntoViewIfNeeded().catch(() => {}); }
+  if (!(await btn.isVisible().catch(() => false)) && (await form())) return { ok: true, dialog: false, note: 'signed out already' };
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: 'no «Выйти из аккаунта» button on /settings: ' + (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
   await btn.click();
   const { ok: out, dialog } = await leaveAccount(p);
@@ -127,7 +134,7 @@ async function signInOnce(p: Page, email: string, pw: string): Promise<SignInRes
     } catch (e) { attempts.push({ n, navs, err: String(e).slice(0, 200) }); }
   }
   p.off('framenavigated', onNav);
-  if (!left) return { ok: false, how, note: 'still on /login after 3 attempts', attempts };
+  if (!left) return { ok: false, how, note: `still on /login after 3 attempts: ${(attempts.at(-1)?.err ?? attempts.at(-1)?.screen ?? '').slice(0, 200)}`, attempts };
   await studioResolved; await pullDone;
   // how long the stored session takes to appear (the session-loss lesson of Part 12 depends on it); up to 25 s
   let stored: string | null = null; let afterMs: number | null = null;

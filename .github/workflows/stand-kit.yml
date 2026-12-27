@@ -1,18 +1,25 @@
 # The stand kit on GitHub's machines: 10 web jobs, 20 Android emulator jobs, 5 iOS simulator jobs (LANES of
-# runner/kitShard.mjs), 34 jobs of the release walks in browsers and 14 on the emulator (RELEASE_LANES), one verdict. 20 jobs run
+# runner/kitShard.mjs), 40 jobs of the release walks in browsers and 20 on the emulator (RELEASE_LANES), one verdict. 20 jobs run
 # at once, 5 of them macOS; the rest wait in GitHub's queue.
 #
 # The input «lanes» starts some of them only: the others are skipped, and the verdict says PART, never GREEN.
+#
+# The input «only» names specs, for lanes web, app and ios: the first job reads the list, then each lane named runs one job per spec
+# (ONLY_MAX of runner/kitShard.mjs in a run). For ONE release lane it names units, «web-write-c@412» (runner/namedUnits.mjs). Its
+# verdict is PART too. With no «only» the first job is skipped and nothing changes.
 #
 # Started by hand or through the API for one build (workflow_dispatch), which needs write access to this repository. There
 # is no other trigger: a pull request, from a fork or not, starts nothing here, and a fork has no secrets of its own.
 # To run a red shard again: «Re-run failed jobs» of the run. The green shards keep their reports, the verdict is made anew.
 #
+# A laptop may take a part that still waits for a machine (runner/claim.mjs): the job of that part ends at its first step, and the
+# laptop's report comes to the verdict by the branch claim/<run>/<lane>-<i>. The iPhone lane is never given: a laptop has no Mac.
+#
 # Everything a job uploads is one JSON file of spec or group names, verdicts, seconds and the native-only steps a walk stopped at.
 # Never a trace, a video, a HAR, a screenshot, an evidence file or a report: they hold session tokens, and what this
 # repository stores is public.
 name: Stand kit
-run-name: Stand kit, build ${{ inputs.build }}${{ inputs.lanes != 'all' && format(', part {0}', inputs.lanes) || '' }}
+run-name: Stand kit, build ${{ inputs.build }}${{ inputs.lanes != 'all' && format(', part {0}', inputs.lanes) || '' }}${{ inputs.only != '' && format(', only {0}', inputs.only) || '' }}
 
 on:
   workflow_dispatch:
@@ -25,31 +32,36 @@ on:
         description: "all, or some of web,app,ios,release-web,release-app (a comma, no space): their verdict is PART, never GREEN"
         default: all
         type: string
+      only:
+        description: "empty, or specs by stem (ntwalk-x,ntwalk-y: a comma, no space), one job each on the lanes named of web,app,ios; or units (web-write-c@412) of one release lane"
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: stand-kit-${{ inputs.build }}
+  # a run of named specs never waits for a full run of the build, nor takes its place in the queue
+  group: stand-kit-${{ inputs.build }}${{ inputs.only != '' && format('-only-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 env:
   BUILD: ${{ inputs.build }}
+  ONLY: ${{ inputs.only }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  web:
-    name: web ${{ matrix.shard }}/10
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',web,')
+  plan:
+    name: The named specs
+    if: inputs.only != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    timeout-minutes: 10
+    outputs:
+      n: ${{ steps.plan.outputs.n }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,20 +69,51 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Read the list, or refuse it by name
+        id: plan
+        env:
+          LANES: ${{ inputs.lanes }}
+        run: node runner/cli.mjs plan
+
+  web:
+    name: web ${{ matrix.shard }}/${{ needs.plan.outputs.n || 10 }}
+    needs: plan
+    if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',web,')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ask whether a laptop plays this part
+        id: mine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node runner/cli.mjs mine web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 10 }}"
       - name: Fetch the closed inputs
+        if: steps.mine.outputs.taken != '1'
         env:
           STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
           STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
         run: node runner/cli.mjs fetch web
       - name: Install the kit
+        if: steps.mine.outputs.taken != '1'
         run: |
           tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Walk the shard
-        run: node runner/cli.mjs shard web "${{ matrix.shard }}/10"
+        if: steps.mine.outputs.taken != '1'
+        run: node runner/cli.mjs shard web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 10 }}"
       - name: Upload the shard's report
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         uses: actions/upload-artifact@v4
         with:
           name: shard-web-${{ matrix.shard }}
@@ -79,19 +122,20 @@ jobs:
           if-no-files-found: warn
       - name: Remove the studio of this job
         # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         continue-on-error: true
-        run: node runner/cli.mjs clean web "${{ matrix.shard }}/10"
+        run: node runner/cli.mjs clean web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 10 }}"
 
   app:
-    name: app ${{ matrix.shard }}/20
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',app,')
+    name: app ${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}
+    needs: plan
+    if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',app,')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,28 +143,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Ask whether a laptop plays this part
+        id: mine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node runner/cli.mjs mine app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
       - name: Fetch the closed inputs
+        if: steps.mine.outputs.taken != '1'
         env:
           STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
           STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
         run: node runner/cli.mjs fetch app
       - name: The APK is the stand's (its package differs from the store app's)
+        if: steps.mine.outputs.taken != '1'
         run: |
           aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
           pkg="$("$aapt2" dump packagename "$RUNNER_TEMP/stand-inputs/app.apk")"
           if [ "$pkg" != pw.izzi.crm.staging ]; then echo "::error::the APK is not a build of the stand"; exit 1; fi
       - name: Install the kit
+        if: steps.mine.outputs.taken != '1'
         run: |
           tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
           npm ci --ignore-scripts --no-audit --no-fund
           # the seed of the shared order prints its contract in a headless page
           npx playwright install --with-deps chromium
       - name: Let the emulator use KVM
+        if: steps.mine.outputs.taken != '1'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Walk the shard on the emulator
+        if: steps.mine.outputs.taken != '1'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
@@ -132,9 +186,9 @@ jobs:
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
-            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard app "${{ matrix.shard }}/20"
+            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
       - name: Upload the shard's report
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         uses: actions/upload-artifact@v4
         with:
           name: shard-app-${{ matrix.shard }}
@@ -143,21 +197,23 @@ jobs:
           if-no-files-found: warn
       - name: Remove the studio of this job
         # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         continue-on-error: true
-        run: node runner/cli.mjs clean app "${{ matrix.shard }}/20"
+        run: node runner/cli.mjs clean app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
 
   ios:
-    name: ios ${{ matrix.shard }}/5
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',ios,')
+    name: ios ${{ matrix.shard }}/${{ needs.plan.outputs.n || 5 }}
+    needs: plan
+    if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',ios,')) }}
     # 15 walks took 757 s here and 15 others 1412 s on macos-15, whose simulator once did not boot in time
     runs-on: macos-26
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 5
+      # three at once: GitHub gives about that many Macs, and a fourth job that waits 15 minutes for one is cancelled (26.12, three runs)
+      max-parallel: 3
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5]') }}
     env:
       IOS_BUNDLE_ID: pw.izzi.crm
       APPIUM_URL: http://127.0.0.1:4723
@@ -200,7 +256,7 @@ jobs:
           # Appium logs the text it types, passwords too: its log stays on this machine
           nohup appium --address 127.0.0.1 --port 4723 > "$RUNNER_TEMP/appium.log" 2>&1 &
           for _ in $(seq 1 60); do curl -fs "$APPIUM_URL/status" > /dev/null && break; sleep 2; done
-          node runner/cli.mjs shard ios "${{ matrix.shard }}/5"
+          node runner/cli.mjs shard ios "${{ matrix.shard }}/${{ needs.plan.outputs.n || 5 }}"
       - name: Upload the shard's report
         if: always()
         uses: actions/upload-artifact@v4
@@ -213,18 +269,19 @@ jobs:
         # a studio left behind is said here in red; it is no verdict on the build
         if: always()
         continue-on-error: true
-        run: node runner/cli.mjs clean ios "${{ matrix.shard }}/5"
+        run: node runner/cli.mjs clean ios "${{ matrix.shard }}/${{ needs.plan.outputs.n || 5 }}"
 
   release-web:
-    name: release-web ${{ matrix.shard }}/34
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-web,')
+    name: release-web ${{ matrix.shard }}/${{ needs.plan.outputs.n || 40 }}
+    needs: plan
+    if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-web,')) }}
     runs-on: ubuntu-24.04
     # the ceiling of a job; the walk is cut before it, so that the report and the removal still run
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]
+        shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -232,21 +289,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Ask whether a laptop plays this part
+        id: mine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node runner/cli.mjs mine release-web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 40 }}"
       - name: Fetch the closed inputs
+        if: steps.mine.outputs.taken != '1'
         env:
           STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
           STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
         run: node runner/cli.mjs fetch web
       - name: Install the kit
+        if: steps.mine.outputs.taken != '1'
         run: |
           tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install --with-deps chromium webkit
       - name: Walk the groups of this job
+        if: steps.mine.outputs.taken != '1'
         timeout-minutes: 330
-        run: node runner/cli.mjs shard release-web "${{ matrix.shard }}/34"
+        run: node runner/cli.mjs shard release-web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 40 }}"
       - name: Upload the job's report
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         uses: actions/upload-artifact@v4
         with:
           name: shard-release-web-${{ matrix.shard }}
@@ -255,20 +320,21 @@ jobs:
           if-no-files-found: warn
       - name: Remove the studios of this job
         # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         continue-on-error: true
-        run: node runner/cli.mjs clean release-web "${{ matrix.shard }}/34"
+        run: node runner/cli.mjs clean release-web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 40 }}"
 
   release-app:
-    name: release-app ${{ matrix.shard }}/14
-    if: inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-app,')
+    name: release-app ${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}
+    needs: plan
+    if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',release-app,')) }}
     runs-on: ubuntu-24.04
     # the ceiling of a job; the walk is cut before it, so that the report and the removal still run
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -276,17 +342,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Ask whether a laptop plays this part
+        id: mine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node runner/cli.mjs mine release-app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
       - name: Fetch the closed inputs
+        if: steps.mine.outputs.taken != '1'
         env:
           STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
           STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
         run: node runner/cli.mjs fetch app
       - name: The APK is the stand's (its package differs from the store app's)
+        if: steps.mine.outputs.taken != '1'
         run: |
           aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
           pkg="$("$aapt2" dump packagename "$RUNNER_TEMP/stand-inputs/app.apk")"
           if [ "$pkg" != pw.izzi.crm.staging ]; then echo "::error::the APK is not a build of the stand"; exit 1; fi
       - name: Install the kit
+        if: steps.mine.outputs.taken != '1'
         run: |
           tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
           npm ci --ignore-scripts --no-audit --no-fund
@@ -294,11 +368,13 @@ jobs:
           # the second device of two walks is the Chrome of the machine
           google-chrome --version
       - name: Let the emulator use KVM
+        if: steps.mine.outputs.taken != '1'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Walk the groups of this job on the emulator
+        if: steps.mine.outputs.taken != '1'
         timeout-minutes: 330
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -311,9 +387,9 @@ jobs:
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
-            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard release-app "${{ matrix.shard }}/14"
+            ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard release-app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
       - name: Upload the job's report
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         uses: actions/upload-artifact@v4
         with:
           name: shard-release-app-${{ matrix.shard }}
@@ -322,16 +398,17 @@ jobs:
           if-no-files-found: warn
       - name: Remove the studios of this job
         # a studio left behind is said here in red; it is no verdict on the build
-        if: always()
+        if: always() && steps.mine.outputs.taken != '1'
         continue-on-error: true
-        run: node runner/cli.mjs clean release-app "${{ matrix.shard }}/14"
+        run: node runner/cli.mjs clean release-app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
 
   verdict:
     name: Verdict
-    needs: [web, app, ios, release-web, release-app]
+    needs: [plan, web, app, ios, release-web, release-app]
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # a part a laptop took is waited for up to 120 minutes from its claim (REPORT_MS of runner/claim.mjs)
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@v4
         with:
@@ -346,6 +423,12 @@ jobs:
         with:
           pattern: shard-*
           path: ${{ runner.temp }}/shards
+      - name: Add the reports of the parts laptops played
+        # what is not read here is a part with no report, which the verdict below calls red
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node runner/cli.mjs claims "$RUNNER_TEMP/shards"
       - name: Green only when every shard is green
         env:
           JOBS: ${{ toJSON(needs) }}

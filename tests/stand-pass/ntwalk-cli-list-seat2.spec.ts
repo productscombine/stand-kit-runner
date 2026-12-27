@@ -2,15 +2,21 @@
 // add button follow the seat's rights (clients.visibility, clients.create|edit): noted, not judged. The list is read through
 // clientAnchors.ts (stand-walks-client-card-1912): its search field is the anchor that it opened. A seat with no clients
 // right gets the no-access screen (LIST_NO_ACCESS) in place of the list: that is noted, and the list part is not walked.
+// The seed puts seat 2 on a stage of the shared order (sharedSeatClient), so its base holds that client: an EMPTY base
+// (LIST_EMPTY_BASE, no search field) is a FAIL that says so.
 import { test } from './kit';
-import { sharedClient } from './standPass';
+import { sharedSeatClient } from './standPass';
 import { orderWalk, pairSeat2, buttons, RAW_TEXT, clientsNoAccess } from './ordersWalk';
 import { BASIS_P9, openClientList } from './clientsWalk';
 import { LIST_ADD, LIST_NO_ACCESS, LIST_NOTHING_FOUND, LIST_SEARCH } from './clientAnchors';
 
+/** What /clients shows, with no search field, to a seat whose base holds nobody (EmployeeOnboarding.tsx for an employee,
+ * ClientList.tsx for the rest); scripts/standPassLock.test.mjs holds both equal to the source. */
+const LIST_EMPTY_BASE = ['Владелец ещё настраивает студию', 'База клиентов пуста'];
+
 test('cli-list-seat2 web', async ({ app: p }) => {
   test.setTimeout(300_000);
-  const client = sharedClient('cli-list-seat2');
+  const client = sharedSeatClient('cli-list-seat2');
   await orderWalk(p, 'cli-list-seat2', pairSeat2(), async (w) => {
     const listed = await openClientList(p);
     let t = await w.text();
@@ -21,6 +27,8 @@ test('cli-list-seat2 web', async ({ app: p }) => {
       await w.shot('no-access');
       return;
     }
+    const empty = LIST_EMPTY_BASE.find((x) => t.includes(x));
+    await w.ok('the base of seat 2 is not empty: it sees the client of its own order', !!listed || !empty, `the client base of seat 2 is empty: «${empty}», no search field`);
     await w.ok(`the list opened: its search field «${LIST_SEARCH}»`, listed, t.slice(0, 200));
     // neither the list nor the no-access screen: the FAIL above is the verdict, nothing below would find a field
     if (!listed) return;

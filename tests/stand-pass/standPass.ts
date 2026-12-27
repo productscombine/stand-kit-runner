@@ -58,8 +58,8 @@ export function adbPath(env = process.env): string {
 export const SHARED_ORDER_FILE = 'p77-state.json';
 
 /**
- * What the seed of a kit shard did (sharedSeed.ts, kit-shard-p77-seed-2212): a shard with no p77 a gets the client, car and
- * order of p77 a made through the stand API, and SHARED_ORDER_FILE written in p77 a's shape. Present = the state is seeded.
+ * What the seed of a kit shard did (sharedSeed.ts, kit-shard-p77-seed-2212): a shard with a reader that runs before p77 a gets
+ * the client, car and order of p77 a made through the stand API, and SHARED_ORDER_FILE written in p77 a's shape.
  */
 export const SEED_REPORT_FILE = 'p77-seed.json';
 
@@ -78,6 +78,7 @@ export const SEED_REPORT_FILE = 'p77-seed.json';
  * The part 12 walks (nativelead 2996, sh-*) read only the client of p77 a (the two document walks make and remove an order
  * of their own) and put back every studio-wide value they change (name, Sunday hours, brand colour, logo, the seat 2
  * password), so they stand last, after the part 11 walks.
+ * The iPhone rows of release 1.5 (cli-wizard, cli-touch, cli-offline-kill) make clients and an order of their own.
  */
 export const WALK_ORDER = [
   'p77 a', 'ord-list', 'ord-list-seat2', 'ord-stagechk', 'ord-stagechk-bad', 'ord-docs', 'ord-media', 'ord-contract-compose',
@@ -93,7 +94,8 @@ export const WALK_ORDER = [
   'sh-auth-inv', 'sh-auth-inv-in', 'sh-auth-sel', 'sh-auth-rec', 'sh-shl-root', 'sh-shl-wild', 'sh-shl-wild-out',
   'sh-onb-ent', 'sh-onb-all', 'sh-onb-stp', 'sh-ntf-lst', 'sh-ntf-go', 'sh-doc-anx', 'sh-doc-ref',
   'sh-stu-red-an', 'sh-stu-red-pay', 'sh-stu-red-off', 'sh-set-acc', 'sh-set-stu', 'sh-set-stu-hours', 'sh-set-stu-pts',
-  'sh-set-sec', 'sh-set-app'
+  'sh-set-sec', 'sh-set-app',
+  'cli-wizard', 'cli-touch', 'cli-offline-kill'
 ];
 
 /** The state the walks share. Missing = {}. */
@@ -108,28 +110,42 @@ export function setSharedState(patch: Record<string, unknown>): void {
 
 /**
  * A walk's read of the shared state, printed for the runner (sharedSeed.ts sharedReadsOf): which field, its value, and who
- * wrote it (the seed of the shard, or p77 a). The dry run of a shard proves by these lines that its walk starts with the state.
+ * wrote it (the seed of the shard, or p77 a, which overwrites the seed's values when it runs). The dry run of a shard proves by these lines that its walk starts with the state.
  */
 function noteShared(walk: string, field: string, value: unknown): void {
-  const from = fs.existsSync(evidence(SEED_REPORT_FILE)) ? 'seed' : 'p77 a';
+  let seeded: Record<string, unknown> | null = null;
+  try { seeded = JSON.parse(fs.readFileSync(evidence(SEED_REPORT_FILE), 'utf8')).state ?? {}; } catch { /* no seed */ }
+  const from = seeded && (seeded[field] ?? null) === (value ?? null) ? 'seed' : 'p77 a';
   console.log(`KIT SHARED ${walk} ${field}=${String(value ?? '').replace(/\s+/g, '_')} (${from})`);
 }
 
-/**
- * The shared order for a walk that needs it open. No order = p77 a has not run; an order b3 closed = this walk ran after
- * b3, against WALK_ORDER. Both are named failures, never a walk against the wrong order.
- */
-export function sharedOpenOrder(walk: string): string {
-  const s = sharedState();
-  if (!s.oid) throw new Error(`stand-pass: ${walk}: no shared order in ${SHARED_ORDER_FILE}; run «p77 a» first (WALK_ORDER)`);
-  if (s.closedBy) throw new Error(`stand-pass: ${walk}: the shared order ${s.oid} was closed by «${s.closedBy}»; ${walk} runs before it (WALK_ORDER)`);
-  noteShared(walk, 'oid', s.oid);
-  return s.oid;
+/** No order = p77 a has not run; an order b3 closed = this walk ran after b3. Both are named failures, never a walk on the wrong order. */
+function mustBeOpen(walk: string, oid: unknown, closedBy: unknown): string {
+  if (!oid) throw new Error(`stand-pass: ${walk}: no shared order in ${SHARED_ORDER_FILE}; run «p77 a» first (WALK_ORDER)`);
+  if (closedBy) throw new Error(`stand-pass: ${walk}: the shared order ${oid} was closed by «${closedBy}»; ${walk} runs before it (WALK_ORDER)`);
+  noteShared(walk, 'oid', oid);
+  return String(oid);
 }
 
-/** The shared order for a walk that needs it closed (the handover act): p77 b3 must have run. Both misses are named. */
+/** The shared order for a walk that needs it open. */
+export function sharedOpenOrder(walk: string): string {
+  const s = sharedState();
+  return mustBeOpen(walk, s.oid, s.closedBy);
+}
+
+/** The shared order, open and with its contract SIGNED: the seed fails, with the reason, when it could not sign it. */
+export function sharedSignedOrder(walk: string): string {
+  const s = sharedState();
+  return mustBeOpen(walk, s.oid, s.closedBy);
+}
+
+/**
+ * The order for a walk that needs it closed (the handover act), its contract signed: the seed's second order when the shard
+ * also holds walks of an open one, else the shared order, which p77 b3 or the seed must have closed. Both misses are named.
+ */
 export function sharedClosedOrder(walk: string): string {
   const s = sharedState();
+  if (s.closedOid) { noteShared(walk, 'oid', s.closedOid); return s.closedOid; } // the seed made one of its own: walks of an open order stand beside
   if (!s.oid) throw new Error(`stand-pass: ${walk}: no shared order in ${SHARED_ORDER_FILE}; run «p77 a» first (WALK_ORDER)`);
   if (!s.closedBy) throw new Error(`stand-pass: ${walk}: the shared order ${s.oid} is still open; ${walk} runs after «p77 b3» (WALK_ORDER)`);
   noteShared(walk, 'oid', s.oid);
@@ -142,4 +158,20 @@ export function sharedClient(walk = 'walk'): string | null {
   const client = typeof c === 'string' ? c : null;
   noteShared(walk, 'client', client);
   return client;
+}
+
+/** The same client for a walk of SEAT 2: a seat sees only the clients of its own orders, so the seed puts it on this one. */
+export function sharedSeatClient(walk = 'walk'): string | null {
+  const c = sharedState().client;
+  const client = typeof c === 'string' ? c : null;
+  noteShared(walk, 'client', client);
+  return client;
+}
+
+/** The id of the client's planned visit the seed made, or null: outside a kit shard «bkg-new» plans it (WALK_ORDER). */
+export function sharedVisit(walk = 'walk'): string | null {
+  const v = sharedState().visit;
+  const visit = typeof v === 'string' ? v : null;
+  noteShared(walk, 'visit', visit);
+  return visit;
 }

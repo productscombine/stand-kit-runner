@@ -1,12 +1,13 @@
 // Part 64 write pass (letter 1926), APK: the owner of the throwaway studio presses the chain by UI on the emulator. P72_PHASE=a (client, order, contract) | b (inspection photo, stages, handover, salary, payout)
 import { type Page } from '@playwright/test';
-import { test, isNative, nativeOnlyStep, signIn, webFrame } from './kit';
+import { test, isNative, leaveField, nativeOnlyStep, signIn, webFrame } from './kit';
 import fs from 'node:fs';
 import { standAccount, evidence, sharedState, setSharedState } from './standPass';
 import { p77Verdict } from './p77Verdict';
 // the client flow of phase a walks the create wizard through clientAnchors.ts (stand-walks-client-card-1912): the page order
 // and the button of the last page are the ones standWalkAnchors.test.tsx finds on the real CreateClient
 import { WIZARD_CREATE_ORDER, WIZARD_FIELDS, WIZARD_NEXT, WIZARD_ROUTE, WIZARD_STEPS, type WizardStep } from './clientAnchors';
+import { pickService } from './pickService';
 const dismissNotices=async(p:Page)=>{for(const n of ['Позже','Понятно','Не сейчас']){const b=p.getByRole('button',{name:n}).first();if(await b.isVisible().catch(()=>false))await b.click().catch(()=>{});}};
 const PHASE = process.env.P72_PHASE || 'a';
 const OUT = evidence(`p77-web-${PHASE}.json`);
@@ -28,7 +29,7 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
     const f: any = { flow: name, at: new Date().toISOString() };
     try { f.result = 'PASS'; f.note = await fn(); } catch (e: any) {
       // a native-only step on android (kit.ts): named, not a FAIL of the flow
-      if (e?.name === 'NativeOnlyStop' || /^native-only on android/.test(String(e?.message))) { f.result = 'NOT EXERCISED'; f.note = String(e.message); raw.flows.push(f); save(); console.log('FLOW', name, f.result, f.note); return; } f.result = 'FAIL'; f.note = String(e?.message ?? e).slice(0, 400); f.text = (await txt(p)).slice(0, 500); f.btns = (await btns(p)).slice(0, 90); await snap('fail-' + name); }
+      if (e?.name === 'NativeOnlyStop' || /^native-only on android/.test(String(e?.message))) { f.result = 'NOT EXERCISED'; f.note = String(e.message); raw.flows.push(f); save(); console.log('FLOW', name, f.result, f.note); return; } f.result = 'FAIL'; f.note = String(e?.message ?? e).slice(0, 800); f.text = (await txt(p)).slice(0, 500); f.saw = `${new URL(p.url()).pathname}: ${f.text}`.slice(0, 200); f.btns = (await btns(p)).slice(0, 90); await snap('fail-' + name); }
     raw.flows.push(f); save(); console.log('FLOW', name, f.result, f.note);
   };
   const go = async (path: string) => { await p.evaluate((u) => { window.history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, path); await p.waitForTimeout(2500); await dismissNotices(p); };
@@ -45,6 +46,7 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
       await p.getByPlaceholder(WIZARD_FIELDS.phone).fill('+7900' + sfx.padStart(7, '1'));
       await p.getByPlaceholder(WIZARD_FIELDS.surname, { exact: true }).fill('Апк' + sfx);
       for (const s of rest) {
+        await leaveField(p);
         await p.getByRole('button', { name: WIZARD_NEXT }).click();
         await page(s).waitFor({ timeout: 15000 }).catch((e) => { throw new Error(`wizard page «${s.page}» did not come after «Далее»: ${String(e?.message ?? e).slice(0, 120)}`); });
         if (s.page === 'car') {
@@ -58,21 +60,22 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
       return 'client Апк' + sfx + ' created, wizard opened';
     });
     if (PHASE === 'a') await flow('order', async () => {
-      const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill('Мойка');
-      await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-      await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+      const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.click(); await s.fill('Мойка'); await leaveField(p);
+      await pickService(p);
       await p.getByRole('button', { name: 'Далее' }).click();
       await p.getByText('Стадии и исполнители').waitFor({ timeout: 15000 });
-      const row = p.locator('div.rounded-xl.border-gray-200.bg-white').filter({ hasText: 'Мойка' }).first();
+      // the row of the stage: the innermost box that holds the text of the service and the button «Исполнитель», no class of it
+      const ROW = 'contains(normalize-space(.), "Мойка") and .//button[contains(normalize-space(.), "Исполнитель")]';
+      const row = p.locator(`xpath=//*[${ROW}][not(.//*[${ROW}])]`).first();
       await row.getByRole('button', { name: /Исполнитель/ }).click();
       await row.getByRole('button', { name: '+ Подрядчик' }).first().click({ timeout: 10000 }); await p.waitForTimeout(1500);
-      await p.getByPlaceholder('Имя подрядчика').fill('Подр' + sfx); await p.getByPlaceholder('Телефон').first().fill('+7901' + sfx.padStart(7, '2')); await p.getByPlaceholder('Договорная сумма, ₽').fill('1500');
+      await p.getByPlaceholder('Имя подрядчика').fill('Подр' + sfx); await p.getByPlaceholder('Телефон').first().fill('+7901' + sfx.padStart(7, '2')); await p.getByPlaceholder('Договорная сумма, ₽').fill('1500'); await leaveField(p);
       await p.getByRole('button', { name: 'Добавить и назначить' }).click(); await p.waitForTimeout(1500); setSt({ contractor: 'Подр' + sfx });
       await snap('stages');
       for (let i = 0; i < 9; i++) { const c = p.getByRole('button', { name: 'Создать заказ' }); if (await c.isVisible().catch(() => false)) break; await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
       await p.getByRole('button', { name: 'Создать заказ' }).click();
       await p.waitForURL((u) => /^\/orders\/[^/]+$/.test(u.pathname) && !u.pathname.endsWith('/create'), { timeout: 40000 });
-      const oid = new URL(p.url()).pathname.split('/orders/')[1]; setSt({ oid, closedBy: null }); await snap('order');
+      const oid = new URL(p.url()).pathname.split('/orders/')[1]; setSt({ oid, closedBy: null, closedOid: null }); await snap('order');
       return 'order ' + oid;
     });
     await flow('contract', async () => {
@@ -82,11 +85,12 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
       const na = p.getByRole('radio', { name: 'Без аванса' }); await na.waitFor({ timeout: 30000 }); await na.check();
       const post = p.getByLabel('Должность'); if (await post.isEditable().catch(() => false)) { await post.fill('Управляющий'); await post.blur(); }
       const ph = p.getByLabel('Телефон клиента'); if (await ph.isVisible().catch(() => false)) { await ph.fill('+79001234567'); await ph.blur(); }
-      const nv = p.getByLabel('VIN нет'); if (await nv.isVisible().catch(() => false)) { await nv.check(); const b = p.getByLabel('Номер кузова (рамы)'); await b.fill('KUZOV-12345'); await b.blur(); }
+      const nv = p.getByLabel('VIN нет'); if (await nv.isVisible().catch(() => false)) { await leaveField(p); await nv.check(); const b = p.getByLabel('Номер кузова (рамы)'); await b.fill('KUZOV-12345'); await b.blur(); }
       const dl = p.getByLabel('Срок по договору'); if (await dl.isVisible().catch(() => false)) { await dl.fill(new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)); await dl.blur(); }
+      await leaveField(p);
       const nw = p.getByLabel(/^Без гарантии:/); for (let i = 0, n = await nw.count(); i < n; i++) { await nw.nth(i).check(); await nw.nth(i).blur(); }
       await p.evaluate(() => { window.open = () => null; });
-      const pr = p.getByRole('button', { name: 'Печать', exact: true }); await pr.waitFor({ timeout: 30000 }); await pr.click();
+      const pr = p.getByRole('button', { name: 'Печать', exact: true }); await pr.waitFor({ timeout: 30000 }); await leaveField(p); await pr.click();
       await p.getByText('Сфотографируйте свой экземпляр').waitFor({ timeout: 60000 });
       const signed = p.waitForResponse((r) => r.url().includes('/api/v1/order-docs/sign') && r.ok(), { timeout: 120000 });
       nativeOnlyStep(p, 'file-pick', 'the photo of the signed contract');
@@ -164,5 +168,5 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
   }
   raw.endedAt = new Date().toISOString(); save();
   // every phase: a flow that failed ends the walk red here, after the flows behind it ran and the evidence is saved
-  p77Verdict(raw.flows.map((f: any) => ({ name: f.flow, result: f.result, note: f.note })), 'p77 ' + PHASE);
+  p77Verdict(raw.flows.map((f: any) => ({ name: f.flow, result: f.result, note: f.note, saw: f.saw })), 'p77 ' + PHASE);
 });

@@ -21,9 +21,10 @@ test('sh-doc-ref web', async ({ app: p }) => {
       await w.ok('open order: «Заказ не отменён…»', await shown(p, NOT_CANCELLED, 30_000));
       await w.ok('open order: no «Составить акт»', !(await p.getByRole('button', { name: 'Составить акт' }).first().isVisible().catch(() => false)));
       await w.shot('open');
-      await w.need('the order is cancelled as «Клиент отменил»', await cancelOwnOrder(w, id), (await w.text()).slice(0, 200));
+      const stopped = await cancelOwnOrder(w, id);
+      await w.need('the order is cancelled as «Клиент отменил»', !stopped, stopped);
       await go(p, `/orders/${id}/documents/refusal`, 3000);
-      await w.ok('cancelled, no contract: «Договор не подписан…»', await shown(p, NO_CONTRACT, 30_000));
+      await w.ok('cancelled, no contract: «Договор не подписан…»', await shown(p, NO_CONTRACT, 30_000), `in place of the line: ${(await w.text()).slice(0, 300)}`);
       await w.ok('cancelled, no contract: no «Составить акт»', !(await p.getByRole('button', { name: 'Составить акт' }).first().isVisible().catch(() => false)));
       const t = await w.text();
       await w.ok('no raw text', !RAW_TEXT.test(t), t.match(RAW_TEXT)?.[0]);
@@ -31,7 +32,7 @@ test('sh-doc-ref web', async ({ app: p }) => {
       w.skipped('signed contract, client refused: fields, compose, photo', 'needs a signed contract on an order the walk may cancel');
       w.skipped('cancelled by the studio: «…от заказа отказался не клиент.»', 'needs a signed contract (the contract block comes first)');
     } finally {
-      await w.ok('the T12 order is removed', await dropOwnOrder(w, id), id);
+      await w.ok('the T12 order is removed', await dropOwnOrder(w, id), `${id}: ${(await w.text()).slice(0, 200)}`);
     }
   }, BASIS_P12);
 });
