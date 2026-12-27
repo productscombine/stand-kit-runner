@@ -1,0 +1,15 @@
+# A trial of paste and copy in a terminal window. No secret, no input, no artifact.
+name: window-paste
+on:
+  push:
+    branches: [trial/window-paste]
+permissions:
+  contents: read
+jobs:
+  paste:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./trial/paste.ps1
