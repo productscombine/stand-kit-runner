@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir } from '../../standPass';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import { pickService } from '../../pickService';
 
 const HOSTS = standHosts(process.env);
 const envFile = () => process.env.STAND_PASS_ENV || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../.env.local');
@@ -103,8 +104,7 @@ async function makeOrder(p: Page, i: number) {
   await p.getByRole('button', { name: /Далее/ }).click();
   await p.getByRole('button', { name: 'Создать заказ' }).click({ timeout: 20000 });
   const s = p.getByPlaceholder('Найти услугу или комплекс'); await s.waitFor({ timeout: 30000 }); await s.click(); await s.fill('Мойка');
-  await p.getByRole('button', { name: /Мойка.*₽/ }).first().click();
-  await p.getByText('Услуги в заказе').waitFor({ timeout: 10000 });
+  await pickService(p);
   for (let k = 0; k < 9; k++) { const c = p.getByRole('button', { name: 'Создать заказ' }); if (await c.isVisible().catch(() => false)) break; await p.getByRole('button', { name: 'Далее' }).click(); await p.waitForTimeout(1200); }
   await p.getByRole('button', { name: 'Создать заказ' }).click();
   await p.waitForURL((u) => /^\/orders\/[^/]+$/.test(u.pathname) && !u.pathname.endsWith('/create'), { timeout: 40000 });
@@ -288,7 +288,7 @@ test('p14early ' + ENG + ' ' + TAG, { tag: ['@screens-orders', '@app-order-docum
       if (kind === 'annexui') { await contract(p, oid, false, label); chk(`${label} contract: photo attached right after «Печать» on the compose screen -> signed on the server`, true, 'order ' + oid); await inspection(p, oid, true, label); }
       if (kind === 'ho') { await contract(p, oid, false, label); await handover(p, oid, label); }
       if (kind === 'gap') { await contract(p, oid, false, label); await gap(p, oid); }
-      if (kind === 'annex') { await inspection(p, oid, true, label); }
+      if (kind === 'annex') { await contract(p, oid, false, label); await inspection(p, oid, true, label); }
       if (kind === 'refusal') { await contract(p, oid, false, label); await refusal(p, oid); }
       if (kind === 'prep') { await contract(p, oid, false, label); await inspection(p, oid, false, label); fs.writeFileSync(`${DIR}/p14w-race-state.json`, JSON.stringify({ oid })); chk('prep order for the «Напечатан» handover', true, oid); }
     } catch (e: any) {

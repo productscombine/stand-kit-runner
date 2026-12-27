@@ -1,8 +1,8 @@
 // ORD-ADDENDUM-001E (part 8, nativelead 2970): the advance of the addendum step takes only a valid amount, «Без аванса»
 // clears it, and the preview «Проверьте соглашение» shows the chosen mode. The walk stops at the preview (nothing is
 // composed or printed) and puts the advance back as the contract had it, so «p77 b3» meets no addendum it did not ask for.
-import { test } from './kit';
-import { sharedOpenOrder } from './standPass';
+import { leaveField, test } from './kit';
+import { sharedSignedOrder } from './standPass';
 import { orderWalk, pairOwner, go, RAW_TEXT } from './ordersWalk';
 
 const NO_CONTRACT = 'Договор не подписан';
@@ -10,12 +10,12 @@ const ADVANCE_BAD = 'Аванс: укажите сумму или «Без ав�
 
 test('ord-addendum web', async ({ app: p }) => {
   test.setTimeout(480_000);
-  const oid = sharedOpenOrder('ord-addendum');
+  const oid = sharedSignedOrder('ord-addendum');
   await orderWalk(p, 'ord-addendum', pairOwner(), async (w) => {
     await go(p, `/orders/${oid}`, 4000);
     await go(p, `/orders/${oid}/documents/addendum`, 6000);
     let t = await w.text();
-    await w.need('the contract is signed («p77 a2» ran)', !t.includes(NO_CONTRACT), 'the screen says the contract is not signed');
+    await w.need('the contract of the shared order is signed', !t.includes(NO_CONTRACT), 'the screen says the contract is not signed');
     const byAmount = p.getByRole('radio', { name: 'Аванс суммой' }).first();
     const none = p.getByRole('radio', { name: 'Без аванса' }).first();
     const amount = p.getByRole('textbox', { name: 'Сумма аванса' }).first();
@@ -39,6 +39,7 @@ test('ord-addendum web', async ({ app: p }) => {
     const look = p.getByRole('button', { name: 'Посмотреть соглашение' }).first();
     await w.ok('«Посмотреть соглашение» is offered', await look.isVisible().catch(() => false), (await w.text()).slice(0, 300));
     if (await look.isEnabled().catch(() => false)) {
+      await leaveField(p);
       await look.click(); await p.waitForTimeout(3000);
       const pt = await w.text();
       await w.ok('preview «Проверьте соглашение»', await p.getByRole('heading', { name: 'Проверьте соглашение' }).first().isVisible().catch(() => false), pt.slice(0, 200));

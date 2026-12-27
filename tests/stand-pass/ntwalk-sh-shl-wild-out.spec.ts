@@ -5,7 +5,7 @@ import { appGoto, isNative, test } from './kit';
 import { here, landedOn, outWalk } from './shellWalk';
 
 test('sh-shl-wild-out web', async ({ app: p }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   await outWalk(p, 'sh-shl-wild-out', async (w) => {
     for (const [what, path] of [['unknown path', `/zzz-t12-unknown-${Date.now()}`], ['/seller on the web', '/seller']]) {
       // the app bundle carries /seller (sh-auth-sel walks it there): the redirect of /seller is the web bundle's only

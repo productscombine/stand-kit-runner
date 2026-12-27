@@ -4,14 +4,15 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { appUp } from './appStart';
 import { leaveAccount } from './leaveAccount';
-import { adbPath } from './standPass';
+import { adbPath, evidence } from './standPass';
 
 const ADB = adbPath();
 export const PKG = 'pw.izzi.crm.staging';
 export const ACTIVITY = 'pw.izzi.crm.MainActivity';
 const PORT = Number(process.env.P58_PORT || 9223);
-export const adb = (...a: string[]) => execFileSync(ADB, a, { encoding: 'utf8', maxBuffer: 1e8, timeout: 90_000 });
+export const adb = (...a: string[]) => { ownStop(a, PKG); return execFileSync(ADB, a, { encoding: 'utf8', maxBuffer: 1e8, timeout: 90_000 }); };
 
 /** The pages openWebView gave: the app WebView (or its dry-run stand-in). The walk helpers ask isNative, never the project name. */
 const NATIVE_PAGES = new WeakSet<Page>();
@@ -39,13 +40,80 @@ export function grantAppPermissions(env = process.env): string[] {
   return got;
 }
 
+type Adb = (...a: string[]) => string;
+/** The run's own note of the app: which process it saw last. `run` = the runner that started the workers (a failed walk ends its worker, not the run). */
+const APP_FILE = 'android-app.json';
+
+/**
+ * Pure: why the app ended, read from the SYSTEM lines of the device log (`logcat -v threadtime`): its start, death, kill or
+ * force stop, and the first lines of its crash. A line of the app's own console (tag chromium, Capacitor) is never taken.
+ */
+export function appEndLines(log: string, pkg: string, pid?: string | null): string[] {
+  const rows = log.split(/\r?\n/).map((raw) => ({ raw, m: raw.match(/^\S+\s+\S+\s+\d+\s+\d+\s+[VDIWEF]\s+(\S+?)\s*:\s(.*)$/) })).filter((r) => r.m).map((r) => ({ raw: r.raw, tag: r.m![1], text: r.m![2] }));
+  const ours = (t: string) => t.includes(pkg) || (!!pid && new RegExp(`(?<!\\d)${pid}(?!\\d)`).test(t));
+  const life = rows.filter((r) => (/^(?:am_proc_start|am_proc_died|am_kill|am_crash|am_anr)$/.test(r.tag)
+    || (/^(?:ActivityManager|lowmemorykiller|lmkd|Zygote)$/.test(r.tag) && /start proc|died|kill|force.?stop|crash|anr|exited/i.test(r.text))) && ours(r.text));
+  // a Java crash names its process on the line under «FATAL EXCEPTION», a native one after its signal
+  const at = rows.map((r) => /^(?:AndroidRuntime|DEBUG|libc)$/.test(r.tag) && (r.text.includes(`Process: ${pkg}`) || r.text.includes(`>>> ${pkg} <<<`) || (r.tag === 'libc' && ours(r.text)))).lastIndexOf(true);
+  const crash = at < 0 ? [] : rows.slice(Math.max(0, at - 1), at + 4).filter((r) => r.tag === rows[at].tag);
+  return [...life.slice(-8), ...crash].map((r) => r.raw.trim().slice(0, 200));
+}
+
+/** The run's note: the process the last walk of THIS run attached to; null = none, or the walk itself ended it. */
+function seenApp(): string | null {
+  try { const seen = JSON.parse(fs.readFileSync(evidence(APP_FILE), 'utf8')); return seen.run === process.ppid ? seen.pid : null; } catch { return null; }
+}
+export const sawApp = (pid: string | null): void => fs.writeFileSync(evidence(APP_FILE), JSON.stringify({ run: process.ppid, pid }));
+
+/** A walk that stops, clears or installs the app by its own hand ends the process itself: no death of the app is looked for after it. */
+export function ownStop(a: string[], pkg: string): void {
+  const cmd = a.join(' ');
+  if (/^(?:un)?install /.test(cmd) || (/\b(?:am (?:force-stop|kill)|pm clear) /.test(cmd) && cmd.includes(pkg))) { if (seenApp()) sawApp(null); }
+}
+
+const ENDED = 'ended before this walk';
+/** A walk that asks for the WebView in a loop, or keeps its old page when it gets none, passes the error here first: a death of the app is thrown on, never swallowed. */
+export function notDeath(e: unknown): void { if (String((e as Error)?.message ?? e).includes(ENDED)) throw e; }
+
+/**
+ * Asked before appUp, which brings the app up for the first walk of a run and after a walk's own stop. A process the run saw and
+ * that is missing LATER ended by itself, also when the app is up again under another pid: the walk that finds it FAILS with the reason
+ * of the device log, and the app is up again for the walks after it, which are judged on their own. Never healed in silence.
+ */
+export async function deathOfApp(run: Adb, app: { pkg: string; activity: string }): Promise<void> {
+  const seen = seenApp();
+  if (!seen) return;
+  let pids: string[] = [];
+  try { pids = run('shell', `pidof ${app.pkg}`).trim().split(/\s+/).filter(Boolean); } catch (e: any) {
+    // pidof ends with 1 and says nothing when there is no such process; anything else is adb itself, which is not a dead app
+    if (e?.status !== 1 || String(e.stdout ?? '').trim() || String(e.stderr ?? '').trim()) throw e;
+  }
+  if (pids.includes(seen)) return;
+  let why: string;
+  try { why = appEndLines(run('logcat', '-d', '-v', 'threadtime', '-b', 'system,events,crash,main', ...['ActivityManager', 'lowmemorykiller', 'lmkd', 'Zygote', 'am_proc_start', 'am_proc_died', 'am_kill', 'am_crash', 'am_anr', 'AndroidRuntime', 'DEBUG', 'libc'].map((t) => `${t}:V`), '*:S'), app.pkg, seen).join(' | ') || 'the device log has no system line about it'; }
+  catch (e) { why = `the device log could not be read: ${String(e).slice(0, 120)}`; }
+  let again: string;
+  sawApp(null);
+  try {
+    // another process is up already (Android or a press on a notice brought the app back): the one the walks held is dead all the same
+    if (!pids.length) run('shell', 'am', 'start', '-n', `${app.pkg}/${app.activity}`);
+    const now = await appUp(run, app);
+    sawApp(now); again = `pid ${now}`;
+  } catch (e: any) { again = String(e?.message ?? e).slice(0, 200); }
+  const line = `NO-PROCESS: ${app.pkg} (pid ${seen}) ${ENDED}: ${why}. ${pids.length ? `Another process was up already (pid ${pids[0]}); for` : 'Started again for'} the walks after it: ${again}`;
+  // said aloud too, for the log of the job
+  console.log(line);
+  throw new Error(line);
+}
+
 // P58_CDP_URL (+ P58_DRY_URL) = a DRY RUN of the specs without the emulator: a throwaway desktop Chrome started with --remote-debugging-port, opened on P58_DRY_URL. Never used for a result.
 export async function openWebView(): Promise<{ browser: Browser; ctx: BrowserContext; p: Page }> {
   let url = `http://127.0.0.1:${PORT}`;
   if (process.env.P58_CDP_URL) url = process.env.P58_CDP_URL;
   else {
-    const pid = adb('shell', `pidof ${PKG}`).trim().split(/\s+/)[0];
-    if (!pid) throw new Error('NO-PROCESS: ' + PKG + ' is not running (start it: adb shell am start -n ' + PKG + '/' + ACTIVITY + ')');
+    await deathOfApp(adb, { pkg: PKG, activity: ACTIVITY });
+    const pid = await appUp(adb, { pkg: PKG, activity: ACTIVITY });
+    sawApp(pid);
     adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
   }
   // noDefaults: Playwright leaves the WebView's own settings (downloads, focus, media emulation) alone
@@ -116,10 +184,14 @@ export async function skipIntro(p: Page): Promise<string | null> {
 
 /** the app's own sign-out: Настройки, «Выйти из аккаунта», the warning dialog «Выйти всё равно» when it shows (Part 12). Returns what was seen. */
 export async function signOutNative(p: Page): Promise<{ ok: boolean; dialog: boolean; note: string }> {
+  // nobody is signed in: the sign-in form stands, here or on the way to /settings, and there is nothing to sign out
+  const form = () => p.getByPlaceholder('Логин').isVisible().catch(() => false);
+  if (await form()) return { ok: true, dialog: false, note: 'signed out already' };
   await p.evaluate((u) => { window.history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, '/settings');
   await p.waitForTimeout(2500); await dismissNotices(p); await skipIntro(p);
   const btn = p.getByRole('button', { name: /Выйти из аккаунта/ }).first();
   if (!(await btn.isVisible().catch(() => false))) { await btn.scrollIntoViewIfNeeded().catch(() => {}); }
+  if (!(await btn.isVisible().catch(() => false)) && (await form())) return { ok: true, dialog: false, note: 'signed out already' };
   if (!(await btn.isVisible().catch(() => false))) return { ok: false, dialog: false, note: 'no «Выйти из аккаунта» button on /settings: ' + (await p.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
   await btn.click();
   const { ok: out, dialog } = await leaveAccount(p);
@@ -152,7 +224,7 @@ async function signInOnce(p: Page, email: string, pw: string): Promise<SignInRes
     } catch (e) { attempts.push({ n, navs, err: String(e).slice(0, 200) }); }
   }
   p.off('framenavigated', onNav);
-  if (!left) return { ok: false, how, note: 'still on /login after 3 attempts', attempts };
+  if (!left) return { ok: false, how, note: `still on /login after 3 attempts: ${(attempts.at(-1)?.err ?? attempts.at(-1)?.screen ?? '').slice(0, 200)}`, attempts };
   await studioResolved; await pullDone;
   // how long the stored session takes to appear (the session-loss lesson of Part 12 depends on it); up to 25 s
   let stored: string | null = null; let afterMs: number | null = null;

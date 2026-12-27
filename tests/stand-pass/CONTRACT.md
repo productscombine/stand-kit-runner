@@ -126,7 +126,8 @@ Each row is one JSON line, appended only. The state of a PR is its row with the 
   so an emulator the developer run launcher started on the same AVD (izzi-dev-36, port 5584) never makes it refuse.
 - **Inside a developer run** (finding A): the runner passes `box-ok --self <task>` (the task of `IZZI_DEV_RUN`), and
   box-ok skips that run's lock only when its pid is in the asker's ancestor chain; any other run still holds the box.
-- **The switch: ON since 16.12** (decided 27.11, cpo 8168). Why: a screen change reached the Android app with no walk on an Android device, because the part built in
+- **The switch: OFF since 26.12** (no-laptop-build-2612: no walk on a laptop; the cloud set of a build plays the cases).
+  It was ON from 16.12 (decided 27.11, cpo 8168). Why: a screen change reached the Android app with no walk on an Android device, because the part built in
   November stood OFF; it is walked now on a local headless emulator the runner starts only for the walk and stops after,
   no GitHub minutes. The first measured row it went on with: the measuring row of #4873 at 78b2673e3 (16.12, L1, `node scripts/screen-cases-android.mjs measures`): 278 s
   (4.6 min) for 3 walks, npm ci skipped by its stamp, APK 1.81 min (bundle 1.37, Gradle 0.34), boot 1.2 min, walks 0.67 and
@@ -150,7 +151,7 @@ Each row is one JSON line, appended only. The state of a PR is its row with the 
   directly under conhost --headless and the tick appends its own lines to `<gate-logs>/screen-cases-runner.log`; the
   first form, `cmd /c` with a `>>` redirect under conhost, ran with result 0 and wrote nothing, 16.12). The pure rules:
   `scripts/lib/screenCasesQueue.mjs`.
-- The switch is `ANDROID_ON_IN_REPO` in the script (a PR flips it for every box at once), `true` since 16.12;
+- The switch is `ANDROID_ON_IN_REPO` in the script (a PR flips it for every box at once), `false` since 26.12;
   `IZZI_SCREEN_CASES_ANDROID=0` forces it off for one run, `=1` on.
 - A train verify is a run under `IZZI_GATE_SOLO_RERUN=1` (set by scripts/gate.mjs). The release mark is a body line
   `Release: <version>`. An SDK is the first of `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/android-toolchain/sdk` that holds
@@ -203,17 +204,34 @@ Each row is one JSON line, appended only. The state of a PR is its row with the 
   fresh studio (`scripts/stand-fill/pairs.mjs` ensurePair with a pair of its own, `stand-kit-<target>-<run>-s<i>` logins,
   account files in `<secrets>/stand-pass/kit-…`), its own adb port (`P58_PORT` 9223 + slot), evidence and test-results
   folder; it prints its seconds and how many of its specs started. Android runs one shard per serial at a time.
-- A walk that reads the order of `p77 a` (sharedOpenOrder, sharedClosedOrder, sharedClient) gets it in any shard
-  (kit-shard-p77-seed-2212): before a shard whose specs read the shared state and that holds no `p77 a`, both runners
+- A walk that needs state another walk makes names a reader of `standPass.ts` (`SHARED_READERS` of `sharedSeed.ts`:
+  sharedOpenOrder, sharedSignedOrder, sharedClosedOrder, sharedClient, sharedSeatClient, sharedVisit) and gets it in any
+  shard (kit-shard-p77-seed-2212): before a shard where a reader runs before `p77 a`, or that holds no `p77 a`, both runners
   (`screen-cases-android.mjs kit`, `screen-cases-ios.mjs`) call `sharedSeed.ts` seedShard. It makes the client, car,
   contractor and order `p77 a` makes (the first «Мойка» service, the contractor on its work stages for 1 500 ₽, the
   contract signed as p77 a signs it) through the stand API as the shard's own owner, no UI and no file pick, and writes
   the shard's `p77-state.json` in p77 a's shape (`client`, `contractor`, `oid`, `closedBy`) plus `p77-seed.json` (what it
-  did; a contract the app refuses to print is named there, not a stop). A shard whose only readers want the order closed
-  (the handover act) gets it run to handover. A shard holding `p77 a` is not seeded. A walk prints each read as
+  did). The order of a shard is the PATH order Playwright runs it in, never WALK_ORDER: with `p77 a` before every reader
+  there is no seed; with a reader before it the shard is seeded and `p77 a` overwrites the state (cloud-walk-state-anchors-2512).
+  A contract the app refuses to print fails the seed when a spec of the shard calls sharedSignedOrder or sharedClosedOrder;
+  with no such spec it is named in the report. A shard whose only readers want the order closed (the handover act) gets it
+  run to handover; with walks of both kinds a second order is closed (`closedOid`). sharedVisit: one planned visit of the
+  client, tomorrow at 12:00 of the studio (`visit`). sharedSeatClient: seat 2 is put on a stage of the order that is not the contractor's, and its
+  own pull must hold the client. A walk prints each read as
   `KIT SHARED <walk> <field>=<value> (seed|p77 a)`; the runner logs them after the shard. The dry run seeds a placeholder
   order id, never the stand. A seed that throws (stand down, no owner file) leaves only its shard
   `COULD-NOT-CHECK «seed: <reason>»`, its specs not run; the other shards run, the summary names it, the kit exits 3
   (1 stays FAIL). The lock: `scripts/screenCasesAndroid.test.mjs` (the seed reads every field the walks read).
+- An anchor is a word or a role of the screen, held by a test on the real screen (`clientAnchors.ts`, `settingsAnchors.ts`),
+  never a class of colour; the lock reads every code file of the folder, ios/ and release/ too. A state the screen draws by a fill alone
+  (an item of the stage checklist) is read from the computed look (`release/itemState.ts`). A press that follows a fill goes after `leaveField` (kit.ts: on the phone the keyboard goes
+  first), and a helper that presses says a press that did not land (`press`, `missed` of ordersWalk.ts) and answers false. A
+  failed check ends the walk with what it saw: the path and the short text, up to 200 characters.
+- The app process on android: `appUp` (appStart.ts) looks for the process and its WebView socket before every walk attaches and
+  starts the app when there is none (no walk of the run saw it yet, or the walk itself stopped or cleared it: `ownStop` on the
+  `adb` of a walk). A process a walk of the run saw and that is missing LATER = a FAIL of the walk that finds it (`deathOfApp` of
+  android.ts, the release copies call the same), with the system lines of the device log on why it ended, then the app is
+  started again for the walks after it. The app up again by itself under ANOTHER pid is the same FAIL: its process of the last
+  walk died. A walk that asks for the WebView in a `try` passes the error to `notDeath` first, so a loop does not swallow it.
 - The dry run: `P58_CDP_URL` (a throwaway Chrome with --remote-debugging-port) and `P58_DRY_URL` (the page it opens), `kit
   --dry`: placeholder account files, no studio, never the stand. Green when every spec printed `KIT START <spec> android`.
