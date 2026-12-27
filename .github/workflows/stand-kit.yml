@@ -206,12 +206,12 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',ios,')) }}
     # 15 walks took 757 s here and 15 others 1412 s on macos-15, whose simulator once did not boot in time
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 120
     strategy:
       fail-fast: false
       # three at once: GitHub gives about that many Macs, and a fourth job that waits 15 minutes for one is cancelled (26.12, three runs)
-      max-parallel: 3
+      max-parallel: 5
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5]') }}
     env:
