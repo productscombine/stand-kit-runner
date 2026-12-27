@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import '../kitFetch.ts';
 import { API } from './standEnv.ts';
 import { account, freshDir, PAIR_OWNER, PAIR_SEAT2 } from '../accounts.ts';
 import { accountsDir } from '../../standPass.ts';

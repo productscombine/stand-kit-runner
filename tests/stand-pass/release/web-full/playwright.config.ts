@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
+import '../kitFetch.ts';
 import { requireConfigStand } from '../../standEnvGuard.ts';
 
 // pass-1-4 build 5, the rest of the full set: chrome = bundled Chromium 375x812 with a fake camera; webkit = Playwright

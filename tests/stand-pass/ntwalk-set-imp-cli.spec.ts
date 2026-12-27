@@ -7,6 +7,7 @@ import { test } from './kit';
 import { orderWalk, pairOwner, go, RAW_TEXT } from './ordersWalk';
 import { headingShown, toastSeen } from './settingsWalk';
 import { BASIS_P11, tag11, runMark, xlsxFile, giveFile, downloaded, settledCounts, countDiff, taggedClients, removeT11Clients, walkPhone, counter } from './tailWalk';
+import { IMP_BAD, IMP_DUP, IMP_DUPS_NOTE, IMP_NEW, impButton, impCars } from './settingsAnchors';
 
 const HEADERS = ['ФИО', 'Телефон', 'Email', 'Источник', 'Марка', 'Модель', 'Госномер', 'Год'];
 
@@ -39,11 +40,11 @@ test('set-imp-cli web', async ({ app: p }) => {
       await giveFile(p, xlsxFile('t11-head.xlsx', 'Клиенты', [HEADERS]));
       await w.ok('a file with only the header: «В файле нет данных под шапкой»', await toastSeen(p, 'В файле нет данных под шапкой'));
       await giveFile(p, file);
-      const [n0, e0] = [await counter(p, 'новых'), await counter(p, 'с ошибкой')];
+      const [n0, e0] = [await counter(p, IMP_NEW), await counter(p, IMP_BAD)];
       await w.ok('preview: 2 new, 1 with an error', n0 === 2 && e0 >= 1, `new ${n0}, errors ${e0}`);
-      await w.ok('one phone twice = one client with 2 cars', (await w.text()).includes('2 авто'));
+      await w.ok('one phone twice = one client with 2 cars', (await w.text()).includes(impCars(2)));
       await w.shot('preview');
-      await p.getByRole('button', { name: 'Импортировать 2' }).click();
+      await p.getByRole('button', { name: impButton(2) }).click();
       await w.ok('«Импорт завершён»', await p.getByText('Импорт завершён').first().waitFor({ timeout: 20_000 }).then(() => true, () => false));
       let made = 0;
       for (let i = 0; i < 15 && made < 2; i++) {
@@ -55,9 +56,9 @@ test('set-imp-cli web', async ({ app: p }) => {
       await go(p, '/settings/import', 2500, 'Импорт данных');
       await go(p, '/settings/import/clients', 3000, 'Импорт клиентов');
       await giveFile(p, file);
-      const [n1, d1] = [await counter(p, 'новых'), await counter(p, 'уже есть')];
+      const [n1, d1] = [await counter(p, IMP_NEW), await counter(p, IMP_DUP)];
       await w.ok('the same file again: both «уже есть», none new', d1 === 2 && n1 === 0, `new ${n1}, dup ${d1}`);
-      await w.ok('«Дубли по телефону пропускаем…»', (await w.text()).includes('Дубли по телефону пропускаем'));
+      await w.ok('«Дубли по телефону пропускаем…»', (await w.text()).includes(IMP_DUPS_NOTE));
       await p.getByRole('button', { name: 'Назад' }).click().catch(() => {});
       const t = await w.text();
       await w.ok('no raw text', !RAW_TEXT.test(t), t.match(RAW_TEXT)?.[0]);

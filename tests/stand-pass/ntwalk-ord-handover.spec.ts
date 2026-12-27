@@ -1,8 +1,9 @@
 // ORD-HANDOVER-001E (part 8, nativelead 2970): the handover act of a finished order: compose it, then the photo of the
 // signed act is chosen with no network («Ждёт отправки») and is sent once the network is back; «Открыть PDF» works.
-// Runs after «p77 b3», which handed the car over without an act (reason «Клиент спешит»), so the act is made here.
+// The order is closed with its contract signed (sharedClosedOrder): the seed of the shard closes one, in WALK_ORDER «p77 b3»
+// handed the car over without an act (reason «Клиент спешит»), so the act is made here.
 // The file input of the step takes images (accept image/*): the walk gives it a small JPEG, not the case's «test PDF».
-import { nativeOnlyStep, test } from './kit';
+import { leaveField, nativeOnlyStep, test } from './kit';
 import { sharedClosedOrder } from './standPass';
 import { orderWalk, pairOwner, go, RAW_TEXT } from './ordersWalk';
 
@@ -25,7 +26,7 @@ test('ord-handover web', async ({ app: p }) => {
     const choose = p.getByRole('button', { name: 'Выбрать файл' }).first();
     if (!(await choose.isVisible().catch(() => false))) {
       const phone = p.getByLabel('Телефон клиента', { exact: true }).first();
-      if (await phone.isVisible().catch(() => false) && !(await phone.inputValue())) { await phone.fill('+7902' + String(Date.now()).slice(-7)); await phone.blur(); await p.waitForTimeout(1500); }
+      if (await phone.isVisible().catch(() => false) && !(await phone.inputValue())) { await phone.fill('+7902' + String(Date.now()).slice(-7)); await phone.blur(); await p.waitForTimeout(1500); await leaveField(p); }
       const look = p.getByRole('button', { name: 'Посмотреть акт' }).first();
       await w.need('the act can be composed («Посмотреть акт»)', await look.isEnabled().catch(() => false), t.slice(0, 300));
       await look.click(); await p.waitForTimeout(3000);
