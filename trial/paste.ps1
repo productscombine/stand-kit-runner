@@ -1,7 +1,9 @@
 ﻿$ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force C:\t | Out-Null
 Invoke-WebRequest -UseBasicParsing https://github.com/microsoft/terminal/releases/download/v1.25.3551.0/Microsoft.WindowsTerminal_1.25.3551.0_x64.zip -OutFile C:\t\wt.zip
-Expand-Archive C:\t\wt.zip C:\t\wt; $dir = (Get-ChildItem C:\t\wt -Directory)[0].FullName; $wt = "$dir\WindowsTerminal.exe"
+Expand-Archive C:\t\wt.zip C:\t\wt; $dir = (Get-ChildItem C:\t\wt -Directory)[0].FullName; $wt = "$dir\wt.exe"; Get-ChildItem $dir -Filter *.exe | ForEach-Object { "EXE $($_.Name)" }
+New-Item "$dir\.portable" -ItemType File | Out-Null; New-Item -ItemType Directory -Force "$dir\settings" | Out-Null
+'{ "disabledProfileSources": [], "firstWindowPreference": "defaultProfile", "warning.confirmCloseAllTabs": false, "profiles": { "defaults": { "closeOnExit": "always", "historySize": 9001 } }, "actions": [ { "command": { "action": "copy", "singleLine": false }, "keys": "ctrl+c" }, { "command": "paste", "keys": "ctrl+v" } ] }' | Set-Content -Encoding ascii "$dir\settings\settings.json"
 Copy-Item trial\app.js C:\t\app.js; $node = (Get-Command node).Source
 $src = @'
 using System; using System.Runtime.InteropServices;
@@ -55,7 +57,8 @@ function Try-Paste($name, $title) {
 $env:TRIAL_DIRTY = 'parent'
 "@set TRIAL_MARK=yes`r`n@`"$node`" C:\t\app.js a" | Set-Content -Encoding ascii C:\t\a.cmd
 cmd /d /s /c "start `"Seat A`" /min `"$wt`" -w new --title `"Seat A`" --suppressApplicationTitle -d C:\t C:\t\a.cmd"
-Start-Sleep 10
+$env:TRIAL_DIRTY = 'second'
+1..12 | ForEach-Object { Start-Sleep -Milliseconds 500; "T$_ $([W]::All() -match 'Seat A' -replace '^\d+\|CASCADIA_HOSTING_WINDOW_CLASS','')" }
 cmd /d /s /c "start `"Seat B`" /min `"$wt`" -w new --title `"Seat B`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js b"
 cmd /d /s /c "start `"Seat C`" /min `"$node`" C:\t\app.js c"
 Start-Sleep 10; Show-Windows 'after the start'
@@ -63,7 +66,10 @@ Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'WindowsTerminal|O
 foreach ($n in 'a','b','c') { "ENV $n $(Get-Content "C:\t\$n.env" -Raw -ErrorAction SilentlyContinue)" }
 foreach ($n in 'a','b','c') { $p = Get-Content "C:\t\$n.pid" -ErrorAction SilentlyContinue; if ($p) { "SCREEN $n $([ScreenOf]::Read([uint32]$p))" } }
 Try-Paste 'a' 'Seat A'; Try-Paste 'b' 'Seat B'; Try-Paste 'c' 'Seat C'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+$h = Hwnd 'Seat A'; [W]::ShowWindow($h, 9) | Out-Null; [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1; Remove-Item C:\t\a.keys -ErrorAction SilentlyContinue; [System.Windows.Forms.SendKeys]::SendWait('^c'); Start-Sleep 1; "CTRLC-NO-SELECTION a $(Get-Content C:\t\a.keys -Raw -ErrorAction SilentlyContinue)"; [W]::ShowWindow($h, 6) | Out-Null
 foreach ($n in 'a','c') { $p = Get-Content "C:\t\$n.pid" -ErrorAction SilentlyContinue; if ($p) { "SCREEN2 $n $([ScreenOf]::Read([uint32]$p))" } }
 taskkill /PID (Get-Content C:\t\b.pid) /T /F | Out-Null; Start-Sleep 3; Show-Windows 'after the end of b'
 "B-CLOSED $(-not (Hwnd 'Seat B'))"
+Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'WindowsTerminal|node.exe' } | ForEach-Object { "PROC2 $($_.Name) $($_.ProcessId) $([int]($_.WorkingSetSize/1MB)) MB $($_.CommandLine)" }
 exit 0
