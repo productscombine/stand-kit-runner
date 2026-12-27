@@ -3,6 +3,7 @@
 // P14_CASES = comma list of: full (one order: contract, annex, handover, each early) | refusal | prep (contract + inspection,
 // writes passDocs-race-state.json for the build 2 spec p14new handover P14_HO=wait).
 // P14_ENGINE=chrome|webkit. Output out/p14early-<engine>-<tag>.json, every check {name,result,seen}.
+import { onPageError } from '../airOff';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit, devices, type Page } from '@playwright/test';
 import { test } from '../shard';
@@ -262,7 +263,7 @@ test('p14early ' + ENG + ' ' + TAG, { tag: ['@screens-orders', '@app-order-docum
   p.on('console', (m) => { if (m.text().startsWith('SCREEN ')) mark(m.text()); });
   p.on('request', (r) => { const u = r.url(); if (r.method() === 'PUT' || /order-docs|\/documents|\/commands?\b/.test(u)) mark('req ' + r.method() + ' ' + u.replace(/\?.*$/, '').replace(/^https?:\/\//, '').slice(0, 110)); });
   p.on('requestfinished', async (r) => { const u = r.url(); if (r.method() === 'PUT' || /order-docs/.test(u)) mark('done ' + r.method() + ' ' + ((await r.response())?.status() ?? '?') + ' ' + u.replace(/\?.*$/, '').split('/').slice(-2).join('/')); });
-  p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
   await c.route(/\/api\/v1\/order-docs\/create$/, async (route) => { if (holdCreate && held) await held; await route.continue().catch(() => {}); });
   p.on('requestfinished', (r) => { if (/order-docs\/create$/.test(r.url())) created++; });

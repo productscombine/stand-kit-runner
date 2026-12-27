@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { chromium, webkit, devices, type BrowserContext, type Page } from '@playwright/test';
 import { account } from '../accounts';
+import { onPageError } from '../airOff';
 import { dropOwnOrder } from '../../shellWalk';
 import { buildClients } from '../../../../scripts/stand-fill/catalog.mjs';
 import { standHosts } from '../../../../scripts/lib/stagingVmDeploy.mjs';
@@ -79,6 +80,11 @@ export const shot = (p: Page, name: string) => p.screenshot({ path: `${SH}/${nam
 export const notices = async (p: Page) => { for (const n of ['Позже', 'Понятно', 'Не сейчас']) { const b = p.getByRole('button', { name: n, exact: true }).first(); if (await b.isVisible().catch(() => false)) await b.click().catch(() => {}); } };
 export const go = async (p: Page, url: string) => { await p.evaluate((u) => { // the router's own entry shape (usr, key, idx): a bare {} loses idx and every door return after it goes the old way
   const st = { usr: null, key: Math.random().toString(36).slice(2, 8), idx: ((window.history.state as any)?.idx ?? 0) + 1 }; window.history.pushState(st, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: st })); }, url); await p.waitForTimeout(2200); await notices(p); };
+/** The first-open hint of «Заказы» walked to its end: it takes every press, and each view has its own, so it is called after a switch of the view too. */
+export const hintsOff = async (p: Page) => {
+  const hint = p.getByTestId('board-hint'); await p.waitForTimeout(600);
+  for (let i = 0; i < 8 && await hint.isVisible().catch(() => false); i++) { await hint.getByRole('button', { name: /^(Далее|Готово)$/ }).click(); await p.waitForTimeout(500); }
+};
 export const path_ = (p: Page) => new URL(p.url()).pathname;
 export const visible = (l: ReturnType<Page['locator']>, ms = 8000) => l.first().waitFor({ state: 'visible', timeout: ms }).then(() => true, () => false);
 /** Sideways drag of the page and the texts that cross the right edge outside a sideways scroller. */
@@ -114,7 +120,7 @@ export async function device(baseURL: string, out: any, o: { dir?: string; width
   await p.setViewportSize(size);
   p.setDefaultTimeout(12_000); p.setDefaultNavigationTimeout(60_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch { /* private mode */ } });
-  p.on('pageerror', (e) => out.pageErrors.push(String(e).slice(0, 250)));
+  onPageError(p, (e) => out.pageErrors.push(String(e).slice(0, 250)));
   p.on('response', (r) => { if (r.status() >= 400 && !/health/.test(r.url())) out.http.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
   const off = { now: false };
   const setOffline = ctx.setOffline.bind(ctx);

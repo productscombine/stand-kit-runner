@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { chromium, webkit, devices, type Page } from '@playwright/test';
 import { test } from '../shard';
-import { takeAirErrors } from '../airOff';
+import { onPageError, takeAirErrors } from '../airOff';
 import { itemState } from '../itemState';
 import { api, go, notices, report, seedClient, shot, txt, uniq, API, ENG, OW } from './newRowsKit';
 import { loginViaUi } from './loginViaUi';
@@ -29,7 +29,7 @@ test(`build3 tabs ${PART} ${ENG}`, { tag: ['@screens-orders', '@screens-settings
       ? await webkit.launchPersistentContext(dir, { ...devices['iPhone 15'], ...phoneUA('webkit'), ...opts })
       : await chromium.launchPersistentContext(dir, { ...devices['Desktop Chrome'], ...opts, viewport: { width: 390, height: 844 } });
     await ctx.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch { /* private mode */ } });
-    const tab = async (p: Page) => { p.setDefaultTimeout(12_000); p.setDefaultNavigationTimeout(60_000); p.on('pageerror', (e) => r.out.pageErrors.push(String(e).slice(0, 250))); return p; };
+    const tab = async (p: Page) => { p.setDefaultTimeout(12_000); p.setDefaultNavigationTimeout(60_000); onPageError(p, (e) => r.out.pageErrors.push(String(e).slice(0, 250))); return p; };
     const p = await tab(ctx.pages()[0] ?? await ctx.newPage());
     if (login) { await loginViaUi(p, OW.email, OW.password); await p.waitForTimeout(5000); await notices(p); }
     return { ctx, p, second: async () => { const q = await tab(await ctx.newPage()); await q.goto('/clients'); await q.waitForTimeout(6000); await notices(q); return q; } };

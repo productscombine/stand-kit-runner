@@ -92,8 +92,9 @@ test('p77 web ' + PHASE, async ({ app: p }) => {
       await p.evaluate(() => { window.open = () => null; });
       const pr = p.getByRole('button', { name: 'Печать', exact: true }); await pr.waitFor({ timeout: 30000 }); await leaveField(p); await pr.click();
       await p.getByText('Сфотографируйте свой экземпляр').waitFor({ timeout: 60000 });
-      const signed = p.waitForResponse((r) => r.url().includes('/api/v1/order-docs/sign') && r.ok(), { timeout: 120000 });
       nativeOnlyStep(p, 'file-pick', 'the photo of the signed contract');
+      // after the step: a stop there would leave this wait behind, and its refusal two minutes later goes to the walk that plays then
+      const signed = p.waitForResponse((r) => r.url().includes('/api/v1/order-docs/sign') && r.ok(), { timeout: 120000 });
       await p.getByLabel('Файл подписанного договора').setInputFiles({ name: 'signed.jpg', mimeType: 'image/jpeg', buffer: J });
       await p.waitForURL((u) => u.pathname === '/orders/' + oid, { timeout: 30000 }); await signed; await snap('signed');
       return 'sign response ok on ' + oid;

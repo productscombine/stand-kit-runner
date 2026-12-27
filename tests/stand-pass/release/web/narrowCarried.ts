@@ -1,6 +1,7 @@
 // release 1.5: the narrow faults carried from 1.4 that states.ts does not walk (r14-14..r14-19 and r14-23, the specialty
 // subtitle): each screen at 320, 375 and 412, its layout findings and a shot, judged by name. P14_STUDIO = the folder
 // seed.ts printed (read only). Output <STAND_PASS_OUT>/narrow15-<engine>.json + shots15/.
+import { onPageError } from '../airOff';
 import fs from 'node:fs';
 import { chromium, webkit, type Page } from '@playwright/test';
 import { test } from '../shard';
@@ -53,7 +54,7 @@ test(`narrow15 ${ENG}`, { tag: ['@screens-orders', '@screens-settings', '@screen
   const c = await b.newContext({ ...phoneUA(ENG), isMobile: true, viewport: { width: 320, height: 640 }, deviceScaleFactor: 2, baseURL: baseURL!, locale: 'ru-RU', timezoneId: 'Europe/Moscow', serviceWorkers: 'block', reducedMotion: 'reduce' });
   const p = await c.newPage(); p.setDefaultTimeout(12_000); p.setDefaultNavigationTimeout(60_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch { /* private mode */ } });
-  p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); });
+  onPageError(p, (e) => { out.pageErrors.push(String(e).slice(0, 200)); });
   await loginViaUi(p, a.email, a.password); await p.waitForTimeout(6000);
   const dismiss = async () => { for (const n of ['Позже', 'Понятно', 'Не сейчас']) { const x = p.getByRole('button', { name: n, exact: true }).first(); if (await x.isVisible().catch(() => false)) await x.click().catch(() => {}); } };
   const push = (u: string) => p.evaluate((x) => { const st = { usr: null, key: Math.random().toString(36).slice(2, 8), idx: ((window.history.state as any)?.idx ?? 0) + 1 }; window.history.pushState(st, '', x); window.dispatchEvent(new PopStateEvent('popstate', { state: st })); }, u);

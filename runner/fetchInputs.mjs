@@ -45,6 +45,16 @@ export function supportSha(tgz) {
 /** Pure: the source sha of a copy, from the subject of its commit (scripts/kitShard.mjs --copy writes it), or null. */
 export const copySha = (subject) => /^kit copy of ([0-9a-f]{40})$/.exec(String(subject).trim())?.[1] ?? null;
 
+/** The spec a model walks by a person's eye (tests/stand-pass/ntwalk-person.spec.ts), as the input «only» names it. */
+export const PERSON_SPEC = 'person';
+/** Pure: the run of such a walk and its own key, or null when this run is of no such spec. The door makes the same key from the same words. */
+export function personOf({ lane, only, runId, attempt, key }) {
+  if (!String(only ?? '').split(',').some((s) => s.replace(/^ntwalk-/, '') === PERSON_SPEC)) return null;
+  if (!/^\d+$/.test(runId ?? '') || !/^\d+$/.test(attempt ?? '')) throw new Error('inputs: GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is not set');
+  const run = `gh${runId}a${attempt}-${lane}`;
+  return { run, key: crypto.createHmac('sha256', key).update(`person:${run}`).digest('hex') };
+}
+
 /** Fetch the files of a lane into `dir`; `copy` is the source sha of the checkout the job runs from. Every error names a file or a setting, never a value or the address. */
 export async function fetchInputs({ lane, build, url, key, dir, copy, get = fetch, log = console.log }) {
   const names = LANE_FILES[lane];
@@ -83,5 +93,10 @@ export async function main([lane], { root = process.cwd(), env = process.env, ou
   const stand = parseStandEnv(fs.readFileSync(path.join(dir, 'stand.env'), 'utf8'));
   // GitHub takes these lines as commands and prints none of them; later lines of the job show *** for each value
   for (const k of STAND_SECRETS) if (stand[k]) out(`::add-mask::${stand[k]}`);
+  const person = personOf({ lane, only: env.ONLY, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, key: env.STAND_INPUTS_KEY });
+  if (person) {
+    out(`::add-mask::${person.key}`);
+    fs.writeFileSync(path.join(dir, 'person.json'), JSON.stringify({ url: env.STAND_INPUTS_URL.replace(/\/+$/, ''), ...person }), { mode: 0o600 });
+  }
   return 0;
 }

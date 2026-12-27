@@ -1,6 +1,7 @@
 // pass-1-4-web: (A) smoke + (D) repaint crawl. Signs in as the pair owner, opens every route at phone width, records per screen:
 // the text, horizontal overflow, clipped/offscreen text, overlapping text, console/page errors, and a screenshot. Then signs out.
 // P14_ENGINE=chrome|webkit. Output out/p14crawl-<engine>.json + out/shots-<engine>/<n>.png
+import { onPageError } from '../airOff';
 import { webkit, devices, type Page } from '@playwright/test';
 import { test } from '../shard';
 import { studioAccount } from '../accounts';
@@ -54,7 +55,7 @@ test('p14crawl ' + ENG, { tag: ['@screens-auth', '@app-layout', '@screens-orders
   if (pctx) { p.setDefaultTimeout(30_000); p.setDefaultNavigationTimeout(60_000); }
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
   let cur = '';
-  p.on('pageerror', (e) => { raw.pageErrors.push(cur + ' | ' + String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { raw.pageErrors.push(cur + ' | ' + String(e).slice(0, 200)); save(); });
   p.on('console', (m) => { if (m.type() === 'error') raw.consoleErrors.push(cur + ' | ' + m.text().slice(0, 160)); });
   p.on('response', (r) => { if (r.status() >= 400) raw.http.push(cur + ' | ' + r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
   await loginViaUi(p, OW.email, OW.password); await p.waitForTimeout(8000); await dismissNotices(p);

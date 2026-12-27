@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loginViaUi } from './loginViaUi';
 import { outDir, ENV_FILE, API } from './standEnv';
-import { takeAirErrors } from '../airOff';
+import { onPageError, takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_X || 'drafts';
@@ -68,7 +68,7 @@ async function pull(): Promise<any> {
 }
 let step = 'start'; // names the step a page error happened in
 const hook = (p: Page) => {
-  p.on('pageerror', (e) => { out.pageErrors.push(`[${step}] ${String(e).slice(0, 200)}`); save(); });
+  onPageError(p, (e) => { out.pageErrors.push(`[${step}] ${String(e).slice(0, 200)}`); save(); });
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
 };
 const initScript = (p: Page) => p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });

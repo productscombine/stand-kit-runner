@@ -1,6 +1,7 @@
 // pass-1-4 build 6, r14-9: the fixed titles of the clients area at 360, 412 and 430 px (ops-pack release/1.4/r14-9-states.md).
 // FRESH=<fresh id> (mkFresh.ts, an empty studio: the empty lists are read first, then three clients are pushed).
 // P14_ENGINE=chrome|webkit. Output passTitles-<engine>.json + w-passTitles-<engine>-<row>-<width>.png
+import { onPageError } from '../airOff';
 import { type Page } from '@playwright/test';
 import { test } from '../shard';
 import { freshAccount } from '../accounts';
@@ -55,7 +56,7 @@ const measure = (p: Page, title: string) => p.evaluate((t) => {
 test('passTitles ' + ENG, { tag: ['@screens-clients'] }, async ({ page: p }) => {
   test.setTimeout(900_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-  p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
 
   const look = async (row: string, title: string, widths: number[], rule: (m: any) => boolean) => {
     for (const w of widths) {

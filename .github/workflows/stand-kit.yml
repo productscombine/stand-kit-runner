@@ -63,10 +63,10 @@ jobs:
       n: ${{ steps.plan.outputs.n }}
       shards: ${{ steps.plan.outputs.shards }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Read the list, or refuse it by name
@@ -86,10 +86,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Ask whether a laptop plays this part
@@ -114,7 +114,7 @@ jobs:
         run: node runner/cli.mjs shard web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 10 }}"
       - name: Upload the shard's report
         if: always() && steps.mine.outputs.taken != '1'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shard-web-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-result/shard-web-${{ matrix.shard }}.json
@@ -137,10 +137,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Ask whether a laptop plays this part
@@ -182,14 +182,16 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
+          # hide_error_dialogs: a «not responding» window of any program takes the Back and the taps of a walk (build 8; three reds of build 11 look the same)
           # never swiftshader_indirect: its drawing code crashed the emulator (SIGSEGV) in every job that opened the client card
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
+            adb shell settings put global hide_error_dialogs 1
             ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
       - name: Upload the shard's report
         if: always() && steps.mine.outputs.taken != '1'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shard-app-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-result/shard-app-${{ matrix.shard }}.json
@@ -218,10 +220,10 @@ jobs:
       IOS_BUNDLE_ID: pw.izzi.crm
       APPIUM_URL: http://127.0.0.1:4723
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Fetch the closed inputs
@@ -259,7 +261,7 @@ jobs:
           node runner/cli.mjs shard ios "${{ matrix.shard }}/${{ needs.plan.outputs.n || 5 }}"
       - name: Upload the shard's report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shard-ios-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-result/shard-ios-${{ matrix.shard }}.json
@@ -283,10 +285,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Ask whether a laptop plays this part
@@ -312,7 +314,7 @@ jobs:
         run: node runner/cli.mjs shard release-web "${{ matrix.shard }}/${{ needs.plan.outputs.n || 40 }}"
       - name: Upload the job's report
         if: always() && steps.mine.outputs.taken != '1'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shard-release-web-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-result/shard-release-web-${{ matrix.shard }}.json
@@ -336,10 +338,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Ask whether a laptop plays this part
@@ -383,14 +385,16 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
+          # hide_error_dialogs: a «not responding» window of any program takes the Back and the taps of a walk (build 8; three reds of build 11 look the same)
           # never swiftshader_indirect: its drawing code crashed the emulator (SIGSEGV) in every job that opened the client card
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb install -r "$RUNNER_TEMP/stand-inputs/app.apk"
+            adb shell settings put global hide_error_dialogs 1
             ANDROID_SERIAL=emulator-5554 node runner/cli.mjs shard release-app "${{ matrix.shard }}/${{ needs.plan.outputs.n || 20 }}"
       - name: Upload the job's report
         if: always() && steps.mine.outputs.taken != '1'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shard-release-app-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-result/shard-release-app-${{ matrix.shard }}.json
@@ -410,16 +414,16 @@ jobs:
     # a part a laptop took is waited for up to 120 minutes from its claim (REPORT_MS of runner/claim.mjs)
     timeout-minutes: 135
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Collect the reports of the shards
         # no report at all fails this step; the verdict below still runs and names every missing shard
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: shard-*
           path: ${{ runner.temp }}/shards
@@ -437,7 +441,7 @@ jobs:
         run: node runner/cli.mjs verdict "$RUNNER_TEMP/shards"
       - name: Upload the verdict
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verdict
           path: ${{ runner.temp }}/verdict.json

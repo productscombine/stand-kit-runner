@@ -1,5 +1,6 @@
 // release 1.5 build 3: what build3Taps.ts, build3Narrow.ts and build3Tabs.ts share over newRowsKit.ts: a touch phone, a double
 // tap with a measured pause, and the layout measures (a cut field, a cut text, the audit of the narrow sweep).
+import { onPageError } from '../airOff';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +32,7 @@ export async function phone(baseURL: string, out: any, width = 390, extra: Recor
       ((window as any).__taps ??= []).push([Math.round(e.timeStamp), Math.round(e.clientX), Math.round(e.clientY), (t.closest('button,a,[role=button],[role=tab]')?.textContent || t.closest('[aria-label]')?.getAttribute('aria-label') || t.tagName).trim().slice(0, 40)]);
     }, true);
   });
-  p.on('pageerror', (e) => out.pageErrors.push(String(e).slice(0, 250)));
+  onPageError(p, (e) => out.pageErrors.push(String(e).slice(0, 250)));
   p.on('response', (r) => { if (r.status() >= 400 && !/health/.test(r.url())) out.http.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
   await loginViaUi(p, OW.email, OW.password); await p.waitForTimeout(5000); await notices(p);
   return { ctx, p, close: () => ctx.close() };

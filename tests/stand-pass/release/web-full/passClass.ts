@@ -1,5 +1,6 @@
 // pass-1-4-web: car-class window cases CLS-WIN-001E..004E (car-class-1-3-cases.md) on a FRESH studio (stand-fill --only fresh car-class).
 // FRESH=<fresh id> CASE=001|002|003|tap ; CLS-WIN-004E (text) is read in every run. Outputs: tests/stand-pass/out/p14cls-<engine>-<case>.json
+import { onPageError } from '../airOff';
 import { type Page } from '@playwright/test';
 import { test } from '../shard';
 import { freshAccount } from '../accounts';
@@ -22,7 +23,7 @@ const chk = (name: string, ok: boolean, seen: string) => { out.checks.push({ nam
 test('p14cls ' + ENG + ' ' + CASE, { tag: ['@screens-settings', '@app-layout'] }, async ({ page: p }) => {
   test.setTimeout(300_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-  p.on('pageerror', (e) => { (out.pageErrors ??= []).push(String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { (out.pageErrors ??= []).push(String(e).slice(0, 200)); save(); });
   const snap = (n: string) => p.screenshot({ path: `${DIR}/w-p14cls-${ENG}-${CASE}-${n}.png` }).catch(() => {});
   await loginViaUi(p, C.email, C.password);
   const dlg = p.getByRole('alertdialog').filter({ hasText: 'Цены по классам машин' });

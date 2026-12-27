@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       machine:
-        description: linux or mac
+        description: linux, mac or mac-intel (the second kind of Mac, for the hours when GitHub gives none of the first)
         required: true
         type: choice
-        options: [linux, mac]
+        options: [linux, mac, mac-intel]
       request:
         description: the caller's request id, so its own command finds this run
         required: true
@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   closed:
-    runs-on: ${{ inputs.machine == 'mac' && 'macos-26' || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.machine == 'mac' && 'macos-26' || inputs.machine == 'mac-intel' && 'macos-26-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -29,7 +29,7 @@ jobs:
           node-version: 24
       - name: play
         env:
-          TICKET: ${{ inputs.machine == 'mac' && secrets.CLOSED_TICKET_MAC || secrets.CLOSED_TICKET_LINUX }}
+          TICKET: ${{ inputs.machine == 'mac' && secrets.CLOSED_TICKET_MAC || inputs.machine == 'mac-intel' && secrets.CLOSED_TICKET_MAC_INTEL || inputs.machine == 'linux' && secrets.CLOSED_TICKET_LINUX || '' }}
         run: node runner/closedRun.mjs go
       - name: wipe
         if: always()

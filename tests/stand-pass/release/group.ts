@@ -8,7 +8,7 @@
 //    A failed step stops nothing, but a step that reads its state file is NOT RUN and its line names the file. The line of a step
 //    FAILED for an evidence file with no result the reader knows (countResults) names that file. Under a FAILED step stand up to
 //    WHY_LINES lines «GROUP <id> <width> WHY <n> <text>»: the checks that fell and the first line of what playwright threw
-//    (reasonsOf), then up to HTTP_LINES lines «HTTP»: what the server refused in that time (refusedOf). The runner of the public log takes the accounts out of them (runShard.mjs `say`); result.json holds none.
+//    (reasonsOf), and lines «PHONE»: programs that stopped answering and the window that holds the keys (phoneSaid.ts); under any step up to OPEN_LINES lines «OPEN»: what it could not check, by reason (openReasons); then up to HTTP_LINES lines «HTTP»: what the server refused in that time (refusedOf). The runner of the public log takes the accounts out of them (runShard.mjs `say`); result.json holds none.
 // 3. <temp>/result.json { id, width, steps: [{ shard, env, verdict, seconds, open }] }, open = the checks the walk could not make
 //    (COULD-NOT-CHECK, not red by itself): no reason, no address, no login. The output of
 //    every process stays in <temp>/logs (it can hold what a walk typed: never publish that folder).
@@ -26,6 +26,7 @@ import { isMain } from '../../../scripts/lib/isMain.mjs';
 import { standHosts } from '../../../scripts/lib/stagingVmDeploy.mjs';
 import { adbPath } from '../standPass.ts';
 import { APP_CLEAR, APP_NETWORK, APP_START, FRESH_LIST, GROUPS, SCRIPT_STEPS, SEEDED_STUDIOS, SEEDS, SEED_STATE, SIGN_UP_PAUSE_MS, stateOf, type Group, type SeedStep, type Step } from './groups.ts';
+import { phoneSaid } from './phoneSaid.ts';
 import { command, dryWorld, stepEnv } from './shards.ts';
 import { parseWidths, widthArg, widthDir, widthLabel } from './widths.ts';
 
@@ -39,7 +40,7 @@ type Env = NodeJS.ProcessEnv;
 /** One process: what it is, its arguments for node and its env; `report` = where playwright writes its JSON report, `limit` = ms. */
 export type Job = { kind: 'seed' | 'spec' | 'script'; name: string; args: string[]; env: Env; report?: string; limit?: number };
 export type Ran = { status: number | null; out: string };
-export type Deps = { run: (job: Job) => Ran; adb: (args: string[], env: Env) => void; sleep: (ms: number) => Promise<void>; say: (line: string) => void; now: () => number };
+export type Deps = { run: (job: Job) => Ran; adb: (args: string[], env: Env) => void; sleep: (ms: number) => Promise<void>; say: (line: string) => void; now: () => number; phone: (env: Env, seen: Set<string>, red: boolean) => string[] };
 
 const DEPS: Deps = {
   run: (job) => {
@@ -50,6 +51,7 @@ const DEPS: Deps = {
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   say: (line) => console.log(line),
   now: () => Date.now(),
+  phone: (env, seen, red) => phoneSaid((...a) => execFileSync(adbPath(env), ['-s', env.ANDROID_SERIAL!, ...a], { encoding: 'utf8', stdio: 'pipe', maxBuffer: 1e8, timeout: 20_000 }), seen, red),
 };
 
 /** The keys the walks and the seeds need, from the env file the walks read. */
@@ -116,6 +118,7 @@ export const known = (shard: string, why: string): string => { const k = KNOWN.f
 export const WHY_LINES = 6;
 export const HTTP_LINES = 6;
 export const LONG_LINES = 12;
+export const OPEN_LINES = 20;
 const WHY_CHARS = 400;
 /** One line a public log may hold: no colour codes, no address and no login, cut. */
 const line = (s: string) => s.replace(/https?:\/\/[^\s/"'«»)]+/g, '').replace(/[^\s"'«»()=:,;]+@[^\s"'«»()=:,;]+/g, '***').replace(/\u001b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim().slice(0, WHY_CHARS); // eslint-disable-line no-control-regex
@@ -168,6 +171,21 @@ export function longOf(json: unknown): string[] {
 /** The checks a walk could not make: said under a red step when nothing in it fell (a step with no PASS at all is red too). */
 export const openOf = (json: unknown): string[] => ((json as { checks?: any[] } | null)?.checks ?? (Array.isArray(json) ? json : []))
   .filter((r: any) => /^(COULD-NOT-CHECK|CNC)/.test(String(r?.result ?? ''))).map((r: any) => line(`could not check ${r.name ?? ''}: ${r.seen ?? r.note ?? r.why ?? ''}`));
+
+/**
+ * The same, one line for each reason: how many checks have it, the reason, one of the checks. Numbers and what a quote or a bracket
+ * holds do not make another reason, so 72 checks of one cause are one line and not 72.
+ */
+export function openReasons(json: unknown): string[] {
+  const by = new Map<string, { n: number; seen: string; name: string }>();
+  for (const r of ((json as { checks?: any[] } | null)?.checks ?? (Array.isArray(json) ? json : [])).filter((x: any) => /^(COULD-NOT-CHECK|CNC)/.test(String(x?.result ?? '')))) {
+    const seen = line(String(r.seen ?? r.note ?? r.why ?? '')) || 'no reason said';
+    const key = seen.replace(/«[^»]*»|\{.*|\[.*/g, '').replace(/\d+/g, '0').slice(0, 60);
+    const was = by.get(key);
+    if (was) was.n += 1; else by.set(key, { n: 1, seen, name: line(String(r.name ?? '')) });
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n).map((o) => line(`x${o.n} ${o.seen.slice(0, 110)} | ${o.name}`));
+}
 
 /** What the runner gives a spec over the time playwright gives it: the start, the browser, the report. */
 const SPEC_MARGIN_MS = 300_000;
@@ -316,7 +334,7 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     const counts: Counts = { pass: 0, fail: 0, open: 0 }; const open: string[] = [];
     for (const [f, stamp] of stamps(base)) {
       if (before.get(f) === stamp) continue;
-      let c: Counts; try { const json = JSON.parse(fs.readFileSync(path.join(base, f), 'utf8')); c = countResults(json); seen.why.push(...reasonsOf(json)); open.push(...openOf(json)); seen.long.push(...longOf(json)); seen.http.push(...refusedOf(json)); } catch { c = { pass: 0, fail: 1, open: 0 }; seen.why.push(`${f} is no JSON`); }
+      let c: Counts; try { const json = JSON.parse(fs.readFileSync(path.join(base, f), 'utf8')); c = countResults(json); seen.why.push(...reasonsOf(json)); open.push(...openOf(json)); seen.long.push(...longOf(json)); seen.reasons.push(...openReasons(json)); seen.http.push(...refusedOf(json)); } catch { c = { pass: 0, fail: 1, open: 0 }; seen.why.push(`${f} is no JSON`); }
       if (c.unknown) seen.unknown.push(f);
       counts.pass += c.pass; counts.fail += c.fail; counts.open += c.open;
     }
@@ -329,11 +347,12 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
   }
 
   const result: GroupResult = { id: g.id, width, steps: [] };
+  const told = new Set<string>(); // what the phone said under the steps before
   for (const [i, s] of g.steps.entries()) {
     const from = d.now();
     const { env: own, missing } = fill(s.env, gave);
     const why = blockedBy(s, missing);
-    const seen = { open: 0, unknown: [] as string[], why: [] as string[], long: [] as string[], http: [] as string[] };
+    const seen = { open: 0, unknown: [] as string[], why: [] as string[], long: [] as string[], http: [] as string[], reasons: [] as string[] };
     let verdict: Verdict = 'NOT RUN';
     if (!why) try { verdict = await walk(s, i + 1, own, seen); } catch (e: any) { verdict = 'FAIL'; seen.why.unshift(line(String(e?.message ?? e))); log(`${i + 1}-stopped`, String(e?.stack ?? e)); }
     for (const f of stateOf(s).writes) { if (verdict === 'PASS') lost.delete(f); else lost.add(f); }
@@ -343,7 +362,9 @@ export async function runGroup(g: Group, w: number, { temp, env = process.env, d
     d.say(`GROUP ${g.id} ${width} STEP ${i + 1}/${g.steps.length} ${s.shard} ${stepEnv(s)} ${verdict} ${seconds}${why ? ` ${why}` : ''}${seen.unknown.length ? ` no result in ${seen.unknown.join(', ')}` : ''}`);
     if (verdict === 'FAIL') for (const [k, w] of seen.why.slice(0, WHY_LINES).entries()) d.say(`GROUP ${g.id} ${width} WHY ${i + 1}.${k + 1} ${known(s.shard, w)}`);
     if (verdict === 'FAIL') for (const [k, h] of [...new Set(seen.http)].slice(0, HTTP_LINES).entries()) d.say(`GROUP ${g.id} ${width} HTTP ${i + 1}.${k + 1} ${h}`);
+    if (g.lane === 'app' && !dry && !why) for (const [k, l] of d.phone(world, told, verdict === 'FAIL').entries()) d.say(`GROUP ${g.id} ${width} PHONE ${i + 1}.${k + 1} ${l}`);
     for (const [k, w] of [...new Set(seen.long)].slice(0, LONG_LINES).entries()) d.say(`GROUP ${g.id} ${width} LONG ${i + 1}.${k + 1} ${w}`);
+    for (const [k, w] of seen.reasons.slice(0, OPEN_LINES).entries()) d.say(`GROUP ${g.id} ${width} OPEN ${i + 1}.${k + 1} ${w}`);
   }
   const good = result.steps.filter((s) => s.verdict === (dry ? 'DRY' : 'PASS')).length;
   const ok = good === g.steps.length && good > 0; const open = result.steps.reduce((n, s) => n + s.open, 0);

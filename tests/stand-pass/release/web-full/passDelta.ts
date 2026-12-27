@@ -11,7 +11,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { loginViaUi } from './loginViaUi';
 import { outDir, ENV_FILE, API } from './standEnv';
-import { takeAirErrors } from '../airOff';
+import { onPageError, takeAirErrors } from '../airOff';
 
 const DIR = outDir();
 const WHAT = process.env.P14_B2 || 'phone';
@@ -35,7 +35,7 @@ async function api() {
   return { H, tok: tj.access_token, userId: tj.user.id, pull: async (): Promise<any> => { const r: any = await (await fetch(W + '/sync/pull', { method: 'POST', headers: H, body: JSON.stringify({ userId: tj.user.id, since: {} }) })).json(); const o: any = {}; for (const k of Object.keys(r)) if (Array.isArray(r[k])) o[k] = r[k].map(un); return o; } };
 }
 const hook = (p: Page) => {
-  p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
 };
 const initScript = (p: Page) => p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });

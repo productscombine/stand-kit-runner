@@ -224,6 +224,19 @@
       "walks": "CLI-LIST-001E: owner, /clients opens (its search field), sections Клиенты, Лиды, Задачи, the search finds the client of p77 a, «Ничего не найдено», the FAB"
     },
     {
+      "id": "person",
+      "spec": "ntwalk-person.spec.ts",
+      "title": "person web",
+      "platforms": [
+        "web"
+      ],
+      "targets": {
+        "web": "run",
+        "android": "run"
+      },
+      "walks": "PERSON-001E: a model walks a goal by pictures of the screen, one press at a time; with no model on the other end: a press at a place of the picture opens «Клиенты»"
+    },
+    {
       "id": "cli-list-seat2",
       "spec": "ntwalk-cli-list-seat2.spec.ts",
       "title": "cli-list-seat2 web",

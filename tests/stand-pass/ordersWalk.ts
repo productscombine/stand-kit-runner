@@ -142,6 +142,25 @@ export async function sawNow(p: Page, note?: string): Promise<string> {
 export const failedLine = (id: string, bad: readonly Pick<Check, 'name' | 'saw'>[]): string =>
   `${id}: ${bad.length} check(s) failed: ${bad.map((c) => (c.saw ? `${c.name} [saw ${c.saw}]` : c.name)).join('; ')}`;
 
+/**
+ * A walk that broke off says where, at the head of its error: the cloud keeps one line of 200 characters and no picture. The last thing
+ * it recorded, the windows open over the screen, the path; then the error itself. A precondition names itself and stays as it is.
+ */
+export async function brokeAt(p: Page, id: string, e: unknown, checks: readonly Pick<Check, 'name'>[]): Promise<Error> {
+  const err = e instanceof Error ? e : new Error(String(e));
+  if (err.message.startsWith(`${id}: `)) return err;
+  let windows = 'not read';
+  let at = '';
+  try {
+    const open = await p.locator('[role="dialog"], [role="alertdialog"]').evaluateAll((all) =>
+      all.map((el) => (el.getAttribute('aria-label') || el.textContent || 'no words').replace(/\s+/g, ' ').trim().slice(0, 30)));
+    windows = open.join(' | ').slice(0, 60) || 'none';
+    at = new URL(p.url()).pathname;
+  } catch { /* the page is gone: the error itself is what matters */ }
+  err.message = `after «${(checks.at(-1)?.name ?? 'the sign-in').slice(0, 60)}» at ${at || '?'}, windows: ${windows}: ${err.message}`;
+  return err;
+}
+
 /** A step of a helper whose press did not land: said by name with the screen it left, and the helper answers false. */
 export async function missed(w: Walk, step: string): Promise<false> {
   w.note(`did not land: ${step}`, await sawNow(w.p));
@@ -191,7 +210,7 @@ export async function orderWalk(p: Page, id: string, account: StandAccount, body
     await body(w);
   } catch (e) {
     if (e instanceof NativeOnlyStop) nativeStop(w, out, e);
-    else { err = e; out.error = String((e as Error)?.message ?? e).slice(0, 500); await shot('error'); }
+    else { err = await brokeAt(p, id, e, out.checks); out.error = String((err as Error).message).slice(0, 500); await shot('error'); }
   }
   out.endedAt = new Date().toISOString(); save();
   if (err) throw err;

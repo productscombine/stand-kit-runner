@@ -63,11 +63,15 @@ async function openView(w: Walk, word: 'Доска' | 'Календарь' | 'С
   await w.ok(`${word}: the hint is gone after «Готово»`, !(await visible(w.p.getByTestId('board-hint'))));
 }
 
+/** A sheet by its title: the first-open hint is a dialog too, so «the first dialog» may be the hint. */
+const sheetOf = (p: Page, title: string) => p.getByRole('dialog', { name: title, exact: true });
+const LOOK_SHEET = { 'Доска': 'Как показывать', 'Календарь': 'Как показывать', 'Список': 'Вид списка' } as const;
+
 /** The sheet behind the chosen tab: pick, then «Сохранить». */
-async function look(w: Walk, word: string, picks: readonly { role: 'radio' | 'menuitemradio'; name: string }[]): Promise<void> {
+async function look(w: Walk, word: keyof typeof LOOK_SHEET, picks: readonly { role: 'radio' | 'menuitemradio'; name: string }[]): Promise<void> {
   const p = w.p;
   await tab(p, word).click();
-  const sheet = p.getByRole('dialog').first();
+  const sheet = sheetOf(p, LOOK_SHEET[word]);
   await sheet.waitFor({ timeout: 10_000 });
   for (const { role, name } of picks) await sheet.getByRole(role, { name, exact: true }).click();
   await sheet.getByRole('button', { name: 'Сохранить' }).click();
@@ -75,9 +79,10 @@ async function look(w: Walk, word: string, picks: readonly { role: 'radio' | 'me
   await p.waitForTimeout(500);
 }
 
-async function closeSheet(p: Page): Promise<void> {
-  await p.getByRole('dialog').first().getByRole('button', { name: 'Закрыть' }).click();
-  await p.getByRole('dialog').first().waitFor({ state: 'hidden', timeout: 10_000 });
+async function closeSheet(p: Page, title: string): Promise<void> {
+  const sheet = sheetOf(p, title);
+  await sheet.getByRole('button', { name: 'Закрыть' }).click();
+  await sheet.waitFor({ state: 'hidden', timeout: 10_000 });
   await p.waitForTimeout(400);
 }
 
@@ -238,7 +243,7 @@ async function list(w: Walk, search: string): Promise<void> {
   await menu.getByRole('menuitem', { name: 'Перенести выдачу' }).click();
   await w.ok('Список: «Перенести выдачу» opens its sheet', await p.getByRole('dialog', { name: 'Перенести выдачу' }).waitFor({ timeout: 8000 }).then(() => true, () => false));
   await w.shot('list-handover');
-  await closeSheet(p);
+  await closeSheet(p, 'Перенести выдачу');
   await hold();
   await menu.getByRole('menuitem', { name: 'Сменить этап' }).click();
   const pick = p.getByRole('dialog', { name: 'Сменить этап' });

@@ -79,6 +79,7 @@ export const SEED_REPORT_FILE = 'p77-seed.json';
  * of their own) and put back every studio-wide value they change (name, Sunday hours, brand colour, logo, the seat 2
  * password), so they stand last, after the part 11 walks.
  * The iPhone rows of release 1.5 (cli-wizard, cli-touch, cli-offline-kill) make clients and an order of their own.
+ * The walk by a person's eye (person) goes where its goal leads, so nothing stands after it.
  */
 export const WALK_ORDER = [
   'p77 a', 'ord-list', 'ord-list-seat2', 'ord-stagechk', 'ord-stagechk-bad', 'ord-docs', 'ord-media', 'ord-contract-compose',
@@ -95,7 +96,8 @@ export const WALK_ORDER = [
   'sh-onb-ent', 'sh-onb-all', 'sh-onb-stp', 'sh-ntf-lst', 'sh-ntf-go', 'sh-doc-anx', 'sh-doc-ref',
   'sh-stu-red-an', 'sh-stu-red-pay', 'sh-stu-red-off', 'sh-set-acc', 'sh-set-stu', 'sh-set-stu-hours', 'sh-set-stu-pts',
   'sh-set-sec', 'sh-set-app',
-  'cli-wizard', 'cli-touch', 'cli-offline-kill'
+  'cli-wizard', 'cli-touch', 'cli-offline-kill',
+  'person'
 ];
 
 /** The state the walks share. Missing = {}. */

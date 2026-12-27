@@ -5,6 +5,7 @@
 //     pixels compared. Both are local previews built with the same env (see RUN.md), so only the code differs.
 //   P14_MODE=change: r14-12 «steps change while the card is open» (lead, refused, back, client) at 320/360/412.
 // P14_ONLY = comma list of scenario names. Writes only into the studio seed.ts made. Output <STAND_PASS_OUT>/p14s-*.json.
+import { onPageError } from '../airOff';
 import { chromium, webkit, type Page, type Locator, type BrowserContext } from '@playwright/test';
 import { test } from '../shard';
 import { walkWidths } from '../widths';
@@ -357,7 +358,7 @@ async function open(base: string): Promise<{ c: BrowserContext; p: Page; close: 
   const c = await b.newContext({ ...phoneUA(ENG), isMobile: true, viewport: { width: 412, height: 892 }, deviceScaleFactor: 2, baseURL: base, locale: 'ru-RU', timezoneId: 'Europe/Moscow', serviceWorkers: 'block', reducedMotion: 'reduce' });
   const p = await c.newPage(); p.setDefaultTimeout(15_000); p.setDefaultNavigationTimeout(60_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-  p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); });
+  onPageError(p, (e) => { out.pageErrors.push(String(e).slice(0, 200)); });
   await loginViaUi(p, a.email, a.password); await p.waitForTimeout(6000); await dismiss(p);
   return { c, p, close: () => b.close() };
 }

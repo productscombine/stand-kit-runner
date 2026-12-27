@@ -2,6 +2,7 @@
 // plus catalog edit and booking. P14_PHASE=a (client+car, order wizard, contract) | b2 (inspection photo, fake camera) |
 // b3 (stages, handover, salary, payout) | c (catalog edit, booking) | t (seat2: screens + server refusal of team add).
 // ENGINE tag goes into the output names (chrome | webkit). Outputs: tests/stand-pass/out/.
+import { onPageError } from '../airOff';
 import { webkit, devices, type Page } from '@playwright/test';
 import { test } from '../shard';
 import { studioAccount, PAIR_SEAT2 } from '../accounts';
@@ -41,7 +42,7 @@ test('p14w ' + ENG + ' ' + PHASE + (PERSIST ? ' persist' : ''), { tag: ['@screen
   if (pctx) { p.setDefaultTimeout(30_000); p.setDefaultNavigationTimeout(60_000); raw.persistentProfile = true; }
   test.setTimeout(900_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-  p.on('pageerror', (e) => { (raw.pageErrors ??= []).push(String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { (raw.pageErrors ??= []).push(String(e).slice(0, 200)); save(); });
   p.on('console', (m) => { if (m.type() === 'error') raw.consoleErrors++; if (/contract|print|печат/i.test(m.text())) (raw.consoleNotes ??= []).push(m.type() + ' ' + m.text().slice(0, 200)); });
   p.on('response', (r) => { if (r.status() >= 400) raw.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
   const snap = (n: string) => p.screenshot({ path: `${DIR}/w-p14w-${ENG}-${PHASE}-${n}.png` }).catch(() => {});

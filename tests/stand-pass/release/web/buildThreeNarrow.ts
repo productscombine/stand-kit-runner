@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test } from '../shard';
 import { walkWidths } from '../widths';
-import { api, go, path_, report, seedClient, shot, uniq, ENG, OW } from './newRowsKit';
+import { api, go, hintsOff, path_, report, seedClient, shot, uniq, ENG, OW } from './newRowsKit';
 import { fields, layout, phone, HEIGHT } from './buildThreeKit';
 import { buildOrder, pullLib, pushOrder } from '../../../../scripts/stand-fill/orders.mjs';
 
@@ -83,9 +83,9 @@ test(`build3 narrow ${ENG}`, { tag: ['@screens-orders', '@screens-clients', '@sc
 
   if (ONLY.includes('f3')) for (const w of WIDTHS) {
     await flow(`f3 ${w}`, p, async () => {
-      await size(w); await go(p, '/studio'); await go(p, '/orders');
+      await size(w); await go(p, '/studio'); await go(p, '/orders'); await hintsOff(p);
       const tab = p.getByRole('tablist', { name: 'Вид заказов' }).getByRole('tab', { name: /^Список/ });
-      if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await p.waitForTimeout(1500); }
+      if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await p.waitForTimeout(1500); await hintsOff(p); }
       await field('f3-list-search', w, 'Номер');
     });
   }
@@ -149,10 +149,10 @@ test(`build3 narrow ${ENG}`, { tag: ['@screens-orders', '@screens-clients', '@sc
   if (ONLY.includes('f6')) for (const w of walkWidths([320, 340, 360, 390, 412])) {
     await flow(`f6 ${w}`, p, async () => {
       await p.setViewportSize({ width: w, height: 800 });
-      await go(p, '/studio'); await go(p, '/orders');
+      await go(p, '/studio'); await go(p, '/orders'); await hintsOff(p);
       const signs = () => p.evaluate(() => [...document.querySelectorAll('[role=tablist] svg, [role=tab] svg')].filter((e) => e.getClientRects().length).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.width * 10) / 10, Math.round(b.height * 10) / 10]; }));
       for (const word of ['Календарь', 'Список', 'Доска']) {
-        await p.getByRole('tablist', { name: 'Вид заказов' }).getByRole('tab', { name: new RegExp(`^${word}`) }).click(); await p.waitForTimeout(900);
+        await p.getByRole('tablist', { name: 'Вид заказов' }).getByRole('tab', { name: new RegExp(`^${word}`) }).click(); await p.waitForTimeout(900); await hintsOff(p);
         const s = await signs(); await shot(p, `b3-f6-orders-${word === 'Календарь' ? 'cal' : word === 'Список' ? 'list' : 'board'}-${w}`);
         chk(`f6 ${w} «Заказы», «${word}» picked: its arrow is drawn whole`, s.length > 0 && s.every(([x, y]) => Math.abs(x - y) <= 0.6), JSON.stringify(s));
       }
@@ -169,9 +169,9 @@ test(`build3 narrow ${ENG}`, { tag: ['@screens-orders', '@screens-clients', '@sc
   if (ONLY.includes('f7')) {
     const option = (sheet: ReturnType<Page['locator']>, name: string) => sheet.locator('[role=radio],[role=menuitemradio]').filter({ hasText: new RegExp(`^${name}$`) }).first();
     const calendar = async (picks: string[]) => {
-      await go(p, '/studio'); await go(p, '/orders');
+      await go(p, '/studio'); await go(p, '/orders'); await hintsOff(p);
       const tab = p.getByRole('tablist', { name: 'Вид заказов' }).getByRole('tab', { name: /^Календарь/ });
-      if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await p.waitForTimeout(1200); }
+      if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await p.waitForTimeout(1200); await hintsOff(p); }
       await tab.click(); const sheet = p.getByRole('dialog').first(); await sheet.waitFor(); await p.waitForTimeout(600);
       for (const name of picks) { await option(sheet, name).click(); await p.waitForTimeout(200); }
       await sheet.getByRole('button', { name: 'Сохранить' }).click(); await sheet.waitFor({ state: 'hidden' }); await p.waitForTimeout(1500);

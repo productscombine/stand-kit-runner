@@ -1,5 +1,6 @@
 // r14-doc-state-table, browser half: the red and doubtful cells of docStateTable.test.tsx in a real browser. Helpers are cut from
 // pass-1-4-web-b5/passDocs.ts (branch feat/dev-pass-1-4-b5-web). Run: see RUN.md. Faults are made by the test.
+import { onPageError } from '../airOff';
 import { chromium, type Page, type BrowserContext } from '@playwright/test';
 import { test } from '../shard';
 import { account, PAIR_OWNER } from '../accounts';
@@ -202,7 +203,7 @@ test('r14 doc state walk', { tag: ['@screens-orders', '@app-order-documents'] },
   const c = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'r14doc-')), { baseURL: process.env.PLAYWRIGHT_BASE_URL, locale: 'ru-RU', timezoneId: 'Europe/Moscow', serviceWorkers: 'block', viewport: { width: 375, height: 812 }, permissions: ['camera'], args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   const p = c.pages()[0] ?? await c.newPage(); p.setDefaultTimeout(30_000); p.setDefaultNavigationTimeout(60_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-  p.on('pageerror', (e) => { out.errors.push({ name: 'pageerror', error: String(e).slice(0, 200) }); save(); });
+  onPageError(p, (e) => { out.errors.push({ name: 'pageerror', error: String(e).slice(0, 200) }); save(); });
   await faults(c);
   await loginViaUi(p, CRED.email, CRED.password); await p.waitForTimeout(8000); await dismiss(p);
 

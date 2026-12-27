@@ -1,5 +1,6 @@
 // release 1.5: the new «Заказы» (key orders-views on, ../../ordersViewsWalk) at every width: each view, its sheet and its looks, audited and shot.
 // P14_STUDIO = the folder seed.ts printed; P14_W = 320|360|375|412, P14_H = another height (375 x 667 is the iPhone SE). It moves no order; it saves each look of the person and ends on the one a studio starts with. One width at a time: the look follows the person. Output: <STAND_PASS_OUT>/views-<w>.json + shots.
+import { onPageError } from '../airOff';
 import { expect, type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { studioAccount } from '../accounts';
@@ -49,7 +50,7 @@ test(`orders views ${W}`, { tag: ['@screens-orders'] }, async ({ browser, baseUR
   const ctx = await browser.newContext({ baseURL, viewport: { width: W, height: HEIGHT }, deviceScaleFactor: 2, isMobile: true, colorScheme: SCHEME, locale: 'ru-RU', timezoneId: 'Europe/Moscow' });
   const p: Page = await ctx.newPage(); p.setDefaultTimeout(20_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch { /* private mode */ } });
-  p.on('pageerror', (e) => out.pageErrors.push(String(e).slice(0, 250)));
+  onPageError(p, (e) => out.pageErrors.push(String(e).slice(0, 250)));
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
   await ordersViewsKeyOn(p);
   await loginViaUi(p, a.email, a.password); await p.waitForTimeout(5000);
@@ -117,7 +118,7 @@ test(`orders without the key ${W}`, { tag: ['@screens-orders'] }, async ({ brows
   const ctx = await browser.newContext({ baseURL, viewport: { width: W, height: HEIGHT }, deviceScaleFactor: 2, isMobile: true, locale: 'ru-RU', timezoneId: 'Europe/Moscow' });
   const p: Page = await ctx.newPage(); p.setDefaultTimeout(12_000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch { /* private mode */ } });
-  p.on('pageerror', (e) => out.pageErrors.push(String(e).slice(0, 250)));
+  onPageError(p, (e) => out.pageErrors.push(String(e).slice(0, 250)));
   // build 3: the key is ON for every studio of the stand, so it is taken OUT of the settings answer (a page script, as ordersViewsWalk puts it in)
   await p.addInitScript(`(() => { const real = window.fetch.bind(window); window.fetch = async (input, init) => {
     const res = await real(input, init);

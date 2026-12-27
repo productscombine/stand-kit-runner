@@ -8,7 +8,7 @@ import { test } from '../shard';
 import { takeAirErrors } from '../airOff';
 import * as F from '../../../../scripts/stand-fill/flow.mjs';
 import { buildOrder, pullLib, pushOrder } from '../../../../scripts/stand-fill/orders.mjs';
-import { API, ENG, OW, api, device, dropMade, go, notices, path_, report, seedClient, shot, txt, uniq, visible, type Api } from './newRowsKit';
+import { API, ENG, OW, api, device, dropMade, go, hintsOff, notices, path_, report, seedClient, shot, txt, uniq, visible, type Api } from './newRowsKit';
 import { tickedItems } from '../itemState';
 
 const PART = process.env.P15_PART || 'ticks';
@@ -257,10 +257,10 @@ test(`new15b ${PART} ${ENG}`, { tag: ['@screens-orders', '@screens-clients', '@s
       chk('n7 the visit of the deleted client opens with his name', t.includes(client.lastName), path_(p) + ' ' + t.slice(0, 240));
       await go(p, '/orders'); await p.waitForTimeout(1500);
       // the one-time hint of the board (the key is on for every studio) covers the switch of the views
-      await p.getByRole('button', { name: 'Готово', exact: true }).click({ timeout: 2500 }).catch(() => {});
+      await hintsOff(p);
       const list = p.getByRole('tab', { name: /^Список/ }).or(p.getByRole('button', { name: 'Список', exact: true })).first();
       // a press on the view that is open already raises its sheet of settings, so it is pressed only from another view
-      if ((await list.getAttribute('aria-selected')) !== 'true') await list.click();
+      if ((await list.getAttribute('aria-selected')) !== 'true') { await list.click(); await hintsOff(p); }
       await p.waitForTimeout(1500);
       await p.getByText(/^Заверш[её]нные/).first().click(); await p.waitForTimeout(2500);
       t = await txt(p); await shot(p, 'n7-orders-list');

@@ -2,6 +2,7 @@
 // refused) | stale | ready | docs; P14_ENGINE = chrome | webkit. Faults are made by the test (held upload PUT, slowed list
 // read, slowed PUT/print, 500 on order-docs/print, 400 on print/create); service workers are blocked so the routes see
 // every request. Output out/p14b7-<what>-<engine>[-<tag>].json.
+import { onPageError } from '../airOff';
 import { phoneUA } from './standEnv.ts';
 import { chromium, webkit, devices, type Page, type BrowserContext } from '@playwright/test';
 import { test } from '../shard';
@@ -103,7 +104,7 @@ async function open() {
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
   await p.addInitScript(WATCH);
   p.on('console', (m) => { const t = m.text(); if (!t.startsWith('SCREEN ')) return; const g = t.slice(7).match(/^(.*) \[(.*)\]$/); if (g) seen.push({ at: Date.now() - T0, path: g[1], flags: g[2] ? g[2].split(',') : [] }); });
-  p.on('pageerror', (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
+  onPageError(p, (e) => { out.pageErrors.push(String(e).slice(0, 200)); save(); });
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
   return { c, p };
 }

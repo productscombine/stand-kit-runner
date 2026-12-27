@@ -1,6 +1,7 @@
 // pass-1-4-b7-narrow: the passCrawl of the b7 full web pass, extended to narrow widths and to opened states.
 // P14_W=320|360|375|412 (its own width; the kit's loop adds 320 and 412). P14_STUDIO = the folder seed.ts printed. P14_PART = routes (stress, empty, fresh, web pair READ ONLY),
 // states (stress: every sheet, tab and dialog a button opens, and the wizards). Output: <STAND_PASS_OUT>/<part>-<w>.json + shots.
+import { onPageError } from '../airOff';
 import { expect, type Page } from '@playwright/test';
 import { test } from '../shard';
 import { studioAccount } from '../accounts';
@@ -25,7 +26,7 @@ async function open(browser: any, baseURL: string, a: { email: string; password:
   const ctx = await browser.newContext({ baseURL, viewport: { width: W, height: HEIGHT[W] }, deviceScaleFactor: 2, isMobile: true, permissions: ['camera', 'notifications'], locale: 'ru-RU', timezoneId: 'Europe/Moscow' });
   const p: Page = await ctx.newPage(); p.setDefaultTimeout(8000);
   await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-  p.on('pageerror', (e) => out.pageErrors.push(cur + ' | ' + String(e).slice(0, 250)));
+  onPageError(p, (e) => out.pageErrors.push(cur + ' | ' + String(e).slice(0, 250)));
   p.on('console', (m) => { if (m.type() === 'error') out.consoleErrors.push(cur + ' | ' + m.text().slice(0, 200)); });
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(cur + ' | ' + r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
   cur = 'login'; await loginViaUi(p, a.email, a.password); await p.waitForTimeout(5000);
@@ -203,7 +204,7 @@ test(`narrow ${PART} ${W}`, { tag: ['@screens-orders', '@screens-clients', '@scr
       const ctx = await browser.newContext({ baseURL, viewport: { width: W, height: HEIGHT[W] }, deviceScaleFactor: 2, isMobile: true, locale: 'ru-RU', timezoneId: 'Europe/Moscow' });
       const p: Page = await ctx.newPage(); p.setDefaultTimeout(8000);
       await p.addInitScript(() => { try { localStorage.setItem('izzi-install-bypass', '1'); localStorage.setItem('pwa-install-dismissed', String(Date.now())); } catch {} });
-      p.on('pageerror', (e) => out.pageErrors.push(cur + ' | ' + String(e).slice(0, 250)));
+      onPageError(p, (e) => out.pageErrors.push(cur + ' | ' + String(e).slice(0, 250)));
       for (const r of ['/login', '/invite', '/invite?token=nttoken', '/auth/recovery']) { cur = `signedout ${r}`; await p.goto(r); await p.waitForTimeout(3000); await look(p, 'signedout', r); }
       await ctx.close();
     }
