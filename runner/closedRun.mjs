@@ -41,11 +41,12 @@ export const stepEnv = (env, dir, mac) => ({
 });
 
 /** One step: its own group of processes with no terminal, both its streams in the log file. */
-function play(file, { cwd, env, log }) {
+function play(file, { cwd, env, log, pid }) {
   return new Promise((done) => {
     const fd = fs.openSync(log, 'w');
     const child = spawn('bash', [file], { cwd, env, stdio: ['ignore', fd, fd], detached: true });
     fs.closeSync(fd);
+    if (child.pid) fs.writeFileSync(pid, String(child.pid)); // a cancel can end this process first: wipe stops the group then
     const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* swallow: the group is gone */ } };
     const late = setTimeout(stop, STEP_LIMIT_MS);
     const cut = () => { stop(); process.exit(1); };
@@ -86,7 +87,7 @@ export async function go({ env = process.env, get = fetch, out = console.log, ma
   for (const [k, file] of steps.entries()) {
     const from = Date.now();
     fs.appendFileSync(log, `\n=== ${file}\n`);
-    const code = await play(path.join(tree, 'steps', file), { cwd: tree, env: stepEnv(env, dir, mac), log: said });
+    const code = await play(path.join(tree, 'steps', file), { cwd: tree, env: stepEnv(env, dir, mac), log: said, pid: path.join(dir, 'pid') });
     fs.appendFileSync(log, fs.readFileSync(said));
     out(`${TAG}: step ${k + 1} of ${steps.length}: ${Math.round((Date.now() - from) / 1000)} s, exit ${code}`);
     if (code !== 0) { red = true; break; }
@@ -105,6 +106,7 @@ export async function go({ env = process.env, get = fetch, out = console.log, ma
 /** Everything the run laid on the machine goes, also after a fall or a cancel. */
 export function wipe({ env = process.env, out = console.log, mac = process.platform === 'darwin' } = {}) {
   const at = [path.join(env.RUNNER_TEMP, 'closed'), ...(mac ? ['Library/Developer/Xcode/DerivedData', 'Library/Caches/org.swift.swiftpm', '.npm'].map((d) => path.join(env.HOME, d)) : [])];
+  try { process.kill(-Number(fs.readFileSync(path.join(at[0], 'pid'), 'utf8')), 'SIGKILL'); } catch { /* swallow: no step is left */ }
   for (const d of at) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   const left = at.filter((d) => fs.existsSync(d)).length;
   out(`${TAG}: wiped, ${left} left`);

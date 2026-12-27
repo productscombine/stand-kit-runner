@@ -5,6 +5,8 @@ it here, the next copy replaces the whole tree. Each commit names the source com
 
 - `tests/stand-pass/`: the walks (Playwright).
 - `runner/`: the split into jobs, the fetch of the inputs, the run of one job, the removal of its studios, the verdict.
+- `.github/workflows/closed-run.yml` and `runner/closedRun.mjs`: one closed run, started by hand of our own code. It takes an encrypted
+  pack and gives an encrypted result back; its log holds step numbers, seconds and exit codes only.
 - `.github/workflows/stand-kit.yml`: five lanes of jobs and one verdict. How many jobs of each: `LANES` and `RELEASE_LANES` in
   `runner/kitShard.mjs`.
 
