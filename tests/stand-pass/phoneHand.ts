@@ -8,7 +8,8 @@ import type { IosPage } from './ios/page';
 import type { StandAccount } from './standPass';
 import { loadConfig, makeApi } from '../../scripts/stand-fill/api.mjs';
 import { buildClients } from '../../scripts/stand-fill/catalog.mjs';
-import { buildOrder, pullLib, pushOrder } from '../../scripts/stand-fill/orders.mjs';
+import { contractNotNeeded } from '../../scripts/stand-fill/flow.mjs';
+import { buildOrder, draftInspection, pullLib, pushOrder } from '../../scripts/stand-fill/orders.mjs';
 
 /** The stand's server as the walk's own account: a read of the live rows of a kind, and the push of a client. */
 export async function serverOf(account: StandAccount) {
@@ -36,21 +37,36 @@ export async function ownClient(account: StandAccount, name: string, edit: (c: a
   return { id: c.id, lastName: c.lastName, client: c, server };
 }
 
-/** An order of that client whose first stage of work has a checklist of one item: what the walk ticks. */
-export async function ownChecklist(account: StandAccount, own: OwnClient): Promise<{ orderId: string; stageId: string; itemId: string }> {
+async function orderOf(account: StandAccount, own: OwnClient): Promise<any> {
   const { api, token, me, call } = own.server;
   const lib = await pullLib(api, token, account.studioId);
   const now = new Date().toISOString();
-  const b = await buildOrder(lib, account.studioId, {
+  return buildOrder(lib, account.studioId, {
     client: own.client, car: own.client.cars[0], services: [lib.services[0]], createdByEmployeeId: me.employeeId, orderNumber: `T${now.slice(11, 19).replace(/:/g, '')}`,
     startAt: now, endAt: new Date(Date.now() + 864e5).toISOString(), createdAt: now, settings: (await call('GET', '/settings')).settings, priority: 'normal',
   });
+}
+
+/** An order of that client whose first stage of work has a checklist of one item: what the walk ticks. */
+export async function ownChecklist(account: StandAccount, own: OwnClient): Promise<{ orderId: string; stageId: string; itemId: string }> {
+  const { api, token } = own.server;
+  const b = await orderOf(account, own);
   const stage = b.stages.find((s: any) => !['inspection', 'qc', 'handover'].includes(s.systemKind));
   if (!stage) throw new Error('stand-pass: the first service of the studio has no stage of work');
   const itemId = crypto.randomUUID();
   stage.checklist = [{ id: itemId, text: 'Пункт прохода', isMandatory: true }];
   await pushOrder(api, token, account.studioId, b);
   return { orderId: b.order.id, stageId: stage.id, itemId };
+}
+
+/** An order of that client with an inspection not carried out yet, of one point that asks for a photo; it needs no contract, or the app keeps its inspection shut. */
+export async function ownInspection(account: StandAccount, own: OwnClient): Promise<{ orderId: string; checkpointId: string }> {
+  const { api, token } = own.server;
+  const b = await orderOf(account, own);
+  b.order.inspection = draftInspection();
+  await pushOrder(api, token, account.studioId, b);
+  await contractNotNeeded(api, token, account.studioId, b.order.id);
+  return { orderId: b.order.id, checkpointId: b.order.inspection.checkpoints[0].id };
 }
 
 /** The bubbles a screen shows a person for the first time lie over it: they are read to their end. */

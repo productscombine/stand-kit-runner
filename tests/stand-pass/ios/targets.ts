@@ -30,6 +30,7 @@ export const IOS_TARGETS = {
     "ntwalk-p77s.spec.ts": true,
     "ntwalk-p77t.spec.ts": "needs: network-read: WebDriver sees no network events of WKWebView; the shim reads only the answers the page records (url, status) (missing: request methods and bodies: a recorder at document start (a DEBUG WKUserScript in the shell) read by the walk)",
     "ntwalk-p77v.spec.ts": "needs: android-shell: the spec drives the Android shell itself (android.ts: adb and the APK WebView over CDP) (missing: its iOS twin: the same steps over xcrun simctl and the XCUITest NATIVE_APP context)",
+    "ntwalk-photo-sent.spec.ts": true,
     "ntwalk-set-bay-bad.spec.ts": true,
     "ntwalk-set-bay-list.spec.ts": true,
     "ntwalk-set-bay-new.spec.ts": true,
