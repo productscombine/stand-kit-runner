@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** What the copy may hold, by path: the kit, and the files of the runner repository itself. */
-const ALLOWED = /^(?:tests\/stand-pass\/[\w./-]+\.(?:ts|md|json)|runner\/\w+\.mjs|\.github\/workflows\/stand-kit\.yml|README\.md|weights\.json)$/;
+const ALLOWED = /^(?:tests\/stand-pass\/[\w./-]+\.(?:ts|md|json)|runner\/\w+\.mjs|\.github\/workflows\/(?:stand-kit|closed-run)\.yml|README\.md|weights\.json)$/;
 /** Reserved and made-up domains: an address there is nobody's account. */
 const FAKE_MAIL = /@(?:[\w-]+\.)*(?:example\.(?:com|org|net|invalid)|very-long-domain-example\.com|invalid|izzi-test\.local)$/i;
 const RULES = [

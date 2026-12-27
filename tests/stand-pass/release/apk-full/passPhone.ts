@@ -6,6 +6,7 @@ import { test } from '../shard';
 import { type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { openWebView, signInNative, adbFacts, adb, dismissNotices, PKG, ACTIVITY } from './android';
+import { notDeath } from '../../android';
 import { DIR, W, env, freshCred } from './common';
 
 const WHAT = process.env.P14B2 || 'phone-create';
@@ -27,7 +28,7 @@ const hook = (p: Page) => {
   p.on('response', (r) => { if (r.status() >= 400) out.http.push(r.status() + ' ' + r.request().method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 90)); });
 };
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const waitWebView = async () => { for (let i = 0; i < 40; i++) { try { return await openWebView(); } catch { await settle(3000); } } throw new Error('WebView never came back'); };
+const waitWebView = async () => { for (let i = 0; i < 40; i++) { try { return await openWebView(); } catch (e) { notDeath(e); await settle(3000); } } throw new Error('WebView never came back'); };
 const PH = '+7 (900) 123-45-67';
 const PLATE = /^[A-Za-zА-Яа-я]123[A-Za-zА-Яа-я]{2}77$/;
 const WANT = '+7 (905) 666-91-50';

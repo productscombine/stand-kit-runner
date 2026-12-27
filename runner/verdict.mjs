@@ -36,7 +36,7 @@ function unitFault(u, steps) {
 }
 
 /** Pure: { why, passed, open } of one release lane: `passed` = how many units, `open` = its units that left something unchecked. */
-function judgeUnits({ lane, results, release, build, sha }) {
+export function judgeUnits({ lane, results, release, build, sha }) {
   const why = []; const times = new Map(); const passed = new Set(); const open = [];
   const shards = release.lanes[lane]; const full = release.full[lane];
   const say = (key) => { const { group, width } = unitOf(key); return `${group} ${width}`; };

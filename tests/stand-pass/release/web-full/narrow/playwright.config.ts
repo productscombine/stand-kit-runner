@@ -2,6 +2,7 @@
 // ../../RUN.md «The width loop»); its specs are gone. This file stays only while scripts/lib/standSites.mjs names it.
 import { defineConfig } from '@playwright/test';
 import { standHosts } from '../../../../../scripts/lib/stagingVmDeploy.mjs';
+import '../../kitFetch.ts';
 import { requireConfigStand } from '../../../standEnvGuard.ts';
 
 // pass-1-4-b7-narrow: Chromium only, the viewport is set per width by crawl.ts (P14_W). See RUN.md.
