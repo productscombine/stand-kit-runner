@@ -49,11 +49,12 @@ function Try-Paste($name, $title) {
   $code = ('A1b2C3d4E5' * 18) + '#' + ('z9Y8x7W6' * 6); Set-Clipboard -Value $code; Start-Sleep -Milliseconds 500
   [W]::ShowWindow($h, 9) | Out-Null; [System.Windows.Forms.SendKeys]::SendWait('%'); [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 2; "FRONT $name $([W]::GetForegroundWindow() -eq $h)"
   Remove-Item "C:\t\$name.keys" -ErrorAction SilentlyContinue; [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep 3
-  $k = Get-Content "C:\t\$name.keys" -Raw -ErrorAction SilentlyContinue; "PASTE $name whole=$("$k".Replace("`"`r`n`"",'').Replace("`"`n`"",'').Contains($code)) raw=$("$k".Substring(0, [Math]::Min(120, "$k".Length)))"
+  $k = [string](Get-Content "C:\t\$name.keys" -Raw -ErrorAction SilentlyContinue); $flat = $k -replace '"\s*"', ''; $whole = $flat.Contains($code); $head = $k.Substring(0, [Math]::Min(120, $k.Length)); "PASTE $name whole=$whole raw=$head"
   [W]::ShowWindow($h, 6) | Out-Null
 }
 $env:TRIAL_DIRTY = 'parent'
-cmd /d /s /c "start `"Seat A`" /min `"$wt`" -w new --title `"Seat A`" --suppressApplicationTitle -d C:\t cmd /d /c `"set TRIAL_MARK=yes&& `"$node`" C:\t\app.js a`""
+"@set TRIAL_MARK=yes`r`n@`"$node`" C:\t\app.js a" | Set-Content -Encoding ascii C:\t\a.cmd
+cmd /d /s /c "start `"Seat A`" /min `"$wt`" -w new --title `"Seat A`" --suppressApplicationTitle -d C:\t C:\t\a.cmd"
 Start-Sleep 10
 cmd /d /s /c "start `"Seat B`" /min `"$wt`" -w new --title `"Seat B`" --suppressApplicationTitle -d C:\t `"$node`" C:\t\app.js b"
 cmd /d /s /c "start `"Seat C`" /min `"$node`" C:\t\app.js c"
