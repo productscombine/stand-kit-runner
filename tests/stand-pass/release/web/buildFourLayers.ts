@@ -41,6 +41,7 @@ test(`build4 layers ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-order
     await p.evaluate(() => { Object.keys(localStorage).filter((k) => /^form-draft|pending/.test(k)).forEach((k) => localStorage.removeItem(k)); sessionStorage.clear(); });
     await p.goto('/studio'); await p.waitForTimeout(1200);
   };
+  const met = new Set<string>();
   const tab = async (name: RegExp) => {
     await go(p, '/orders');
     const tabs = p.getByRole('tablist', { name: 'Вид заказов' });
@@ -48,6 +49,8 @@ test(`build4 layers ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-order
     const hints = async () => { for (let i = 0; i < 8 && await p.getByTestId('board-hint').isVisible().catch(() => false); i++) { await p.getByTestId('board-hint').getByRole('button', { name: /^(Далее|Готово)$/ }).click(); await p.waitForTimeout(300); } };
     await hints();
     if (await t.getAttribute('aria-selected') !== 'true') { await t.click(); await p.waitForTimeout(1200); await hints(); }
+    // The hint of a view comes once, after its first load: it is waited for on the first visit, or it takes the tap meant for the button.
+    if (!met.has(name.source)) { met.add(name.source); await p.getByTestId('board-hint').waitFor({ state: 'visible', timeout: 6000 }).catch(() => {}); await hints(); }
     return t;
   };
   const orderMenu = async () => { await go(p, '/orders/' + oid); await p.locator('button:has(svg.lucide-ellipsis-vertical), button:has(svg.lucide-more-vertical)').first().click(); await p.waitForTimeout(600); };
