@@ -184,8 +184,9 @@ export async function iosApp({}, use: (p: IosPage) => Promise<void>, info: TestI
   const p = new IosPage(s.driver, { origin: env.IOS_DRY_URL || 'capacitor://localhost/' });
   if (isDryIos(env)) await p.goto(env.IOS_DRY_URL || 'about:blank');
   else {
-    await webviewContext(s.driver);
-    await p.start();
+    // the second walk after a hung one (IOS_APP_ANEW, runShard.mjs) meets no page of the first: the app is stopped and started
+    if (env.IOS_APP_ANEW) await killAndOpen(p, s.driver, env.IOS_BUNDLE_ID || DEFAULT_BUNDLE_ID);
+    else { await webviewContext(s.driver); await p.start(); }
     if (!(await onLogin(p))) { const o = await signOutIos(p); if (!o.ok) {
       // the walk stays red (a stuck app is never told as green), the ones after it get an app that was started anew
       const stuck = await storeLook(p);

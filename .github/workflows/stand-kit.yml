@@ -36,6 +36,11 @@ on:
         description: "empty, or specs by stem (ntwalk-x,ntwalk-y: a comma, no space), one job each on the lanes named of web,app,ios; or units (web-write-c@412) of one release lane"
         default: ''
         type: string
+      mac:
+        description: "the Mac of the iPhone lane: intel, or arm (faster, and may not come for an hour)"
+        default: intel
+        type: choice
+        options: [intel, arm]
 
 permissions:
   contents: read
@@ -208,7 +213,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',ios,')) }}
     # an arm Mac did not come for 41 minutes and the job was dropped (28.12); an Intel one comes at once and walks 1.7 times as long (52250091125)
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.mac == 'arm' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -231,6 +236,9 @@ jobs:
           STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
           STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
         run: node runner/cli.mjs fetch ios
+      - name: Leave the Mac to the walk
+        # Spotlight reads every file the next steps write; nothing here searches by it
+        run: sudo mdutil -a -i off || true
       - name: Install the kit, Appium and its iOS driver
         run: |
           tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
@@ -264,6 +272,18 @@ jobs:
           xcrun simctl install "$udid" "$app"
           for svc in camera microphone photos; do xcrun simctl privacy "$udid" grant "$svc" "$IOS_BUNDLE_ID" || true; done
           { echo "IOS_UDID=$udid"; echo "IOS_APP_PATH=$app"; } >> "$GITHUB_ENV"
+      - name: Wait until the new phone has done its first work
+        # a phone just made indexes itself for minutes: the load of the Mac stood at 200 to 600 and the page answered nothing for 120 s.
+        # Names of programs only, never their arguments. After 10 minutes the walk starts as it is.
+        run: |
+          from=$SECONDS
+          while :; do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "$(date -u +%T) load $load: $(ps -Aceo pcpu,comm -r | sed -n 2,7p | tr -s ' ' | tr '\n' ';')"
+            if [ "$load" -lt 10 ] || [ $((SECONDS - from)) -ge 600 ]; then break; fi
+            sleep 20
+          done
+          echo "the phone was waited for $((SECONDS - from)) s, load $load"
       - name: Walk the shard on the simulator
         run: |
           # Appium logs the text it types, passwords too: its log stays on this machine
