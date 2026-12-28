@@ -46,8 +46,8 @@ permissions:
   contents: read
 
 concurrency:
-  # a run of named specs never waits for a full run of the build, nor takes its place in the queue
-  group: stand-kit-${{ inputs.build }}${{ inputs.only != '' && format('-only-{0}', github.run_id) || '' }}
+  # a run of named specs never waits for a full run of the build, nor takes its place in the queue; the same build asks for Apple Macs beside Intel ones
+  group: stand-kit-${{ inputs.build }}${{ inputs.only != '' && format('-only-{0}', github.run_id) || '' }}${{ inputs.mac == 'arm' && '-arm' || '' }}
   cancel-in-progress: false
 
 env:
@@ -214,11 +214,11 @@ jobs:
     if: ${{ !cancelled() && (inputs.only == '' || needs.plan.result == 'success') && (inputs.lanes == 'all' || contains(format(',{0},', inputs.lanes), ',ios,')) }}
     # an arm Mac did not come for 41 minutes and the job was dropped (28.12); an Intel one comes at once and walks 1.7 times as long (52250091125)
     runs-on: ${{ inputs.mac == 'arm' && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
-      # three at once: GitHub gives about that many Macs, and a fourth job that waits 15 minutes for one is cancelled (26.12, three runs)
-      max-parallel: 3
+      # all five: three at once made two waves, and the second stood behind our own line and not behind the one of GitHub (28.12)
+      max-parallel: 5
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5]') }}
     env:
@@ -231,24 +231,21 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - name: Fetch the closed inputs
-        env:
-          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
-          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
-        run: node runner/cli.mjs fetch ios
       - name: Leave the Mac to the walk
         # Spotlight reads every file the next steps write; nothing here searches by it
         run: sudo mdutil -a -i off || true
-      - name: Install the kit, Appium and its iOS driver
+      - name: Boot a simulator of its own
+        # first of all: a new phone does its first work for minutes, and it does it beside the installs and the build of the driver
         run: |
-          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm i --no-save --ignore-scripts --no-audit --no-fund webdriverio@9
+          runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
+          udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
+          xcrun simctl boot "$udid"
+          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
+      - name: Install Appium and its iOS driver
+        run: |
           # an exact pair: driver 13 needs a server of ^4. Raise both together (npm view appium-xcuitest-driver peerDependencies)
           npm i -g appium@4.1.0 --no-audit --no-fund
           appium driver install xcuitest@13.11.2
-          # the seed of the shared order prints its contract in a headless page
-          npx playwright install chromium
       - name: Build the iPhone driver before the walk
         # inside the ask for a session an Intel Mac compiled it for 14 minutes and the connection fell (run 52154559803)
         timeout-minutes: 45
@@ -260,27 +257,39 @@ jobs:
           date -u +%TZ
           app="$RUNNER_TEMP/wda/Build/Products/Debug-iphonesimulator/WebDriverAgentRunner-Runner.app"
           ls "$app" | head -20; lipo -archs "$app/WebDriverAgentRunner-Runner"
-      - name: Boot a simulator of its own with the app
+      - name: Fetch the closed inputs
+        # a part may stand in the line for a Mac before its build is made: it takes the build here, and waits up to 15 minutes for it
+        env:
+          INPUTS_WAIT_S: 900
+          STAND_INPUTS_URL: ${{ secrets.STAND_INPUTS_URL }}
+          STAND_INPUTS_KEY: ${{ secrets.STAND_INPUTS_KEY }}
+        run: node runner/cli.mjs fetch ios
+      - name: Install the kit
         run: |
+          tar -xzf "$RUNNER_TEMP/stand-inputs/kit-support.tgz"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm i --no-save --ignore-scripts --no-audit --no-fund webdriverio@9
+          # the seed of the shared order prints its contract in a headless page
+          npx playwright install chromium
+      - name: Put the app on the phone
+        run: |
+          xcrun simctl bootstatus "$IOS_UDID" -b
           ditto -x -k "$RUNNER_TEMP/stand-inputs/app-ios.zip" "$RUNNER_TEMP/app"
           app="$(find "$RUNNER_TEMP/app" -maxdepth 2 -name App.app -print -quit)"
           if [ -z "$app" ]; then echo "::error::no App.app in app-ios.zip"; exit 1; fi
-          runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
-          udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          xcrun simctl install "$udid" "$app"
-          for svc in camera microphone photos; do xcrun simctl privacy "$udid" grant "$svc" "$IOS_BUNDLE_ID" || true; done
-          { echo "IOS_UDID=$udid"; echo "IOS_APP_PATH=$app"; } >> "$GITHUB_ENV"
+          xcrun simctl install "$IOS_UDID" "$app"
+          for svc in camera microphone photos; do xcrun simctl privacy "$IOS_UDID" grant "$svc" "$IOS_BUNDLE_ID" || true; done
+          echo "IOS_APP_PATH=$app" >> "$GITHUB_ENV"
       - name: Wait until the new phone has done its first work
         # a phone just made indexes itself for minutes: the load of the Mac stood at 200 to 600 and the page answered nothing for 120 s.
-        # Names of programs only, never their arguments. After 10 minutes the walk starts as it is.
+        # Names of programs only, never their arguments. After 5 minutes the walk starts as it is; on an Apple Mac after 2: there the
+        # walks go green under a load of 99 (28.12).
         run: |
-          from=$SECONDS
+          from=$SECONDS; most=300; if [ "$(uname -m)" = arm64 ]; then most=120; fi
           while :; do
             load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
             echo "$(date -u +%T) load $load: $(ps -Aceo pcpu,comm -r | sed -n 2,7p | tr -s ' ' | tr '\n' ';')"
-            if [ "$load" -lt 10 ] || [ $((SECONDS - from)) -ge 600 ]; then break; fi
+            if [ "$load" -lt 10 ] || [ $((SECONDS - from)) -ge "$most" ]; then break; fi
             sleep 20
           done
           echo "the phone was waited for $((SECONDS - from)) s, load $load"

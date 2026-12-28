@@ -196,8 +196,11 @@ async function walk({ lane, i, specs, dry, root, temp, env: own, secrets, log, a
 
 /** What the driver of the iPhone says when the phone answered nothing for two minutes: the machine was too busy, or the page stood still. */
 const HUNG = /remote Safari debugger did not respond/i;
-/** Pure: is this row a walk the phone hung in? Only on the iPhone, and only on that one error: every other fall stays a fall. */
-export const isHung = (lane, row) => lane === 'ios' && row?.verdict === 'FAIL' && HUNG.test(row.why ?? '');
+/** The same on an Intel Mac, where a simulator starves for minutes (28.12: 5 reds of a part that an Apple Mac walked green on the same code): the app's page never came up, or the walk ran out of its time. */
+const STARVED = /no WEBVIEW context after|Test timeout of \d+ms exceeded/i;
+const onIntelMac = () => process.platform === 'darwin' && process.arch === 'x64';
+/** Pure: is this row a walk the phone hung in? Only on the iPhone, and only on these errors: every other fall stays a fall. */
+export const isHung = (lane, row, isIntel = onIntelMac()) => lane === 'ios' && row?.verdict === 'FAIL' && (HUNG.test(row.why ?? '') || (isIntel && STARVED.test(row.why ?? '')));
 
 const VERDICTS = ['PASS', 'FAIL', 'NOT RUN', 'DRY'];
 /**
