@@ -12,16 +12,17 @@ import { cutOff, killed } from './phoneHand';
 import type { IosPage } from './ios/page';
 import { adbPath } from './standPass';
 import { SEAT_ROLES, enterAs } from './personSeat';
+import { makePay, makeRate, makeShift, onSite, siteWord } from './personShift';
 
 export type Press = {
-  do: 'tap' | 'twice' | 'hold' | 'swipe' | 'type' | 'choose' | 'back' | 'wait' | 'offline' | 'online' | 'reopen' | 'as' | 'end';
+  do: 'tap' | 'twice' | 'hold' | 'swipe' | 'type' | 'choose' | 'back' | 'wait' | 'offline' | 'online' | 'reopen' | 'as' | 'scene' | 'site' | 'end';
   x?: number; y?: number; toX?: number; toY?: number; text?: string; clear?: boolean; ms?: number; reached?: boolean; finds?: number;
 };
 export type Shot = { png: Buffer; note: string | null; end?: boolean };
 /** How long the hand waits for one press: past it the eye is gone and the walk ends as not walked. */
 export const PRESS_WAIT_MS = 600_000;
 const NEEDS_PLACE = new Set(['tap', 'twice', 'hold', 'swipe']);
-const KINDS = new Set(['tap', 'twice', 'hold', 'swipe', 'type', 'choose', 'back', 'wait', 'offline', 'online', 'reopen', 'as', 'end']);
+const KINDS = new Set(['tap', 'twice', 'hold', 'swipe', 'type', 'choose', 'back', 'wait', 'offline', 'online', 'reopen', 'as', 'scene', 'site', 'end']);
 const share = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;
 
 /** Pure: a press the hand can make, or the reason it cannot. */
@@ -30,6 +31,8 @@ export function pressFault(c: Press | null | undefined): string | null {
   if (NEEDS_PLACE.has(c.do) && !(share(c.x) && share(c.y))) return 'x and y are shares of the picture, 0 to 1';
   if (c.do === 'swipe' && !(share(c.toX) && share(c.toY))) return 'toX and toY are shares of the picture, 0 to 1';
   if ((c.do === 'type' || c.do === 'choose') && typeof c.text !== 'string') return `${c.do} needs the text`;
+  if (c.do === 'scene' && !['shift', 'pay', 'rate'].includes(String(c.text))) return 'scene needs: shift, pay or rate';
+  if (c.do === 'site' && !siteWord(String(c.text ?? ''))) return 'site "<check>" or site "<check>|done, na or pending|<words>"';
   if (c.do === 'as' && !Object.hasOwn(SEAT_ROLES, String(c.text))) return `as needs one of: ${Object.keys(SEAT_ROLES).join(', ')}`;
   return null;
 }
@@ -141,6 +144,8 @@ export function handOf(p: Page) {
         if (off) return 'the network is off: turn it on first, a sign-in needs it';
         return await enterAs(p, c.text!);
       }
+      case 'scene': return await (c.text === 'pay' ? makePay() : c.text === 'rate' ? makeRate() : makeShift());
+      case 'site': return await onSite(c.text ?? '');
       case 'reopen':
         off = false;
         return await killed(p);
