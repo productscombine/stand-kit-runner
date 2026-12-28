@@ -263,14 +263,6 @@ jobs:
           date -u +%TZ
           app="$RUNNER_TEMP/wda/Build/Products/Debug-iphonesimulator/WebDriverAgentRunner-Runner.app"
           ls "$app" | head -20; lipo -archs "$app/WebDriverAgentRunner-Runner"
-      - name: Boot a simulator of its own on an Intel Mac
-        # after the driver there: beside a phone just made the installs took 14 minutes in place of 2 to 6 (52289004845)
-        if: ${{ inputs.mac != 'arm' }}
-        run: |
-          runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
-          udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
-          xcrun simctl boot "$udid"
-          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
       - name: Fetch the closed inputs
         # a part may stand in the line for a Mac before its build is made: it takes the build here, and waits up to 15 minutes for it
         env:
@@ -285,6 +277,14 @@ jobs:
           npm i --no-save --ignore-scripts --no-audit --no-fund webdriverio@9
           # the seed of the shared order prints its contract in a headless page
           npx playwright install chromium
+      - name: Boot a simulator of its own on an Intel Mac
+        # after every install there: beside a phone just made they took 14 minutes in place of 2 to 6 (52289004845), the kit alone 9 in place of 1 (52298521264)
+        if: ${{ inputs.mac != 'arm' }}
+        run: |
+          runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
+          udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
+          xcrun simctl boot "$udid"
+          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
       - name: Put the app on the phone
         run: |
           xcrun simctl bootstatus "$IOS_UDID" -b
@@ -296,10 +296,10 @@ jobs:
           echo "IOS_APP_PATH=$app" >> "$GITHUB_ENV"
       - name: Wait until the new phone has done its first work
         # a phone just made indexes itself for minutes: the load of the Mac stood at 200 to 600 and the page answered nothing for 120 s.
-        # Names of programs only, never their arguments. After 5 minutes the walk starts as it is; on an Apple Mac after 2: there the
+        # Names of programs only, never their arguments. After 10 minutes the walk starts as it is; on an Apple Mac after 2: there the
         # walks go green under a load of 99 (28.12).
         run: |
-          from=$SECONDS; most=300; if [ "$(uname -m)" = arm64 ]; then most=120; fi
+          from=$SECONDS; most=600; if [ "$(uname -m)" = arm64 ]; then most=120; fi
           while :; do
             load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
             echo "$(date -u +%T) load $load: $(ps -Aceo pcpu,comm -r | sed -n 2,7p | tr -s ' ' | tr '\n' ';')"
