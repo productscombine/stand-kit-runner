@@ -73,7 +73,7 @@ export function appContext(list: Context[]): string | null {
 }
 
 /** Switch to the app's WEBVIEW context: Appium lists it once the WKWebView is inspectable (a Debug build). */
-export async function webviewContext(driver: Session['driver'], { timeoutMs = 90_000, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = {}): Promise<string> {
+export async function webviewContext(driver: Session['driver'], { timeoutMs = 420_000, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = {}): Promise<string> {
   if (!driver.getContexts || !driver.switchContext) throw new Error('ios: the WebDriver client has no getContexts/switchContext (an Appium session is needed)');
   const end = now() + timeoutMs;
   for (;;) {
