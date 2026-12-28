@@ -84,6 +84,7 @@
  "ntwalk-ord-list-seat2.spec.ts": 34,
  "ntwalk-ord-list.spec.ts": 142,
  "ntwalk-ord-media.spec.ts": 36,
+ "ntwalk-photo-sent.spec.ts": 90,
  "ntwalk-ord-stagechk-bad.spec.ts": 30,
  "ntwalk-ord-stagechk.spec.ts": 31,
  "ntwalk-p77.spec.ts": 148,

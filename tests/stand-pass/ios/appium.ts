@@ -73,13 +73,13 @@ export function appContext(list: Context[]): string | null {
 }
 
 /** Switch to the app's WEBVIEW context: Appium lists it once the WKWebView is inspectable (a Debug build). */
-export async function webviewContext(driver: Session['driver'], { timeoutMs = 90_000, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = {}): Promise<string> {
+export async function webviewContext(driver: Session['driver'], { timeoutMs = 300_000 /* an Intel Mac of GitHub showed no page after 90 s (run 52250080310) */, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = {}): Promise<string> {
   if (!driver.getContexts || !driver.switchContext) throw new Error('ios: the WebDriver client has no getContexts/switchContext (an Appium session is needed)');
-  const end = now() + timeoutMs;
+  const from = now(), end = from + timeoutMs;
   for (;;) {
     const list = ((await driver.getContexts()) as Array<string | Context>).map((c) => (typeof c === 'string' ? { id: c } : c));
     const web = appContext(list);
-    if (web) { await driver.switchContext(web); return web; }
+    if (web) { await driver.switchContext(web); const took = Math.round((now() - from) / 1000); if (took >= 10) console.log(`ios: the page of the app came after ${took} s`); return web; }
     if (now() >= end) throw new Error(`ios: no WEBVIEW context after ${timeoutMs} ms (contexts: ${list.map((c) => [c.id, c.url].filter(Boolean).join(' ')).join(', ') || 'none'}); a Debug build makes the WKWebView inspectable`);
     await sleep(1000);
   }
@@ -184,8 +184,9 @@ export async function iosApp({}, use: (p: IosPage) => Promise<void>, info: TestI
   const p = new IosPage(s.driver, { origin: env.IOS_DRY_URL || 'capacitor://localhost/' });
   if (isDryIos(env)) await p.goto(env.IOS_DRY_URL || 'about:blank');
   else {
-    await webviewContext(s.driver);
-    await p.start();
+    // the second walk after a hung one (IOS_APP_ANEW, runShard.mjs) meets no page of the first: the app is stopped and started
+    if (env.IOS_APP_ANEW) await killAndOpen(p, s.driver, env.IOS_BUNDLE_ID || DEFAULT_BUNDLE_ID);
+    else { await webviewContext(s.driver); await p.start(); }
     if (!(await onLogin(p))) { const o = await signOutIos(p); if (!o.ok) {
       // the walk stays red (a stuck app is never told as green), the ones after it get an app that was started anew
       const stuck = await storeLook(p);

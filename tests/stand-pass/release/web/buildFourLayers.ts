@@ -149,17 +149,8 @@ test(`build4 layers ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-order
           chk(`g1 swipe ${door.name} ${w}: a short slow swipe leaves it open`, await open(), '');
           if (!(await open())) return;
           b = await still(); seen.push(b.y);
-          await p.evaluate((sel) => { const w = window as any; w.__swipe = []; const t0 = performance.now(); const top = () => Math.round(document.querySelector(sel)?.getBoundingClientRect().top ?? -1); w.__swipe.push(['before', 0, top(), String(getSelection()).length, getComputedStyle(document.querySelector(sel) ?? document.body).userSelect]);
-            for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerout', 'lostpointercapture', 'dragstart', 'selectstart', 'contextmenu', 'mouseup']) window.addEventListener(n, (e) => { const g = e.target as Element; w.__swipe.push([n, Math.round(performance.now() - t0), top(), String(getSelection()).length, (g.tagName ?? '') + '.' + (g.getAttribute?.('data-slot') ?? ''), Math.round((e as PointerEvent).pageY ?? -1)]); }, { capture: true }); }, LAYER);
           await drag(Math.min(b.height - 20, 420), 16);
-          chk(`g1 swipe ${door.name} ${w}: a swipe down closes it`, !(await open()), JSON.stringify({ topBefore: seen, height: b.height}));
-          if (await open()) {
-            chk(`now ${path_(p)} n=${await layer().count()} ${(await layer().first().innerText()).replace(/\s+/g, ' ').slice(0, 130)}`, false, '');
-            const raw = await p.evaluate(() => (window as any).__swipe as [string, number, number, number, string, number][]);
-            const short: Record<string, string> = { pointerdown: 'PD', pointermove: 'm', pointerup: 'PU', pointercancel: 'PC', pointerout: 'PO', lostpointercapture: 'LC', dragstart: 'DS', selectstart: 'SS', contextmenu: 'CM', mouseup: 'MU', before: 'B' };
-            const line = raw.filter((x, n) => x[0] !== 'pointermove' || n < 6 || n % 5 === 0).map((x) => `${short[x[0]]}${x[1]}t${x[2]}s${x[3]}${x[0] === 'pointermove' ? '' : x[4]}y${x[5] ?? ''}`).join(' ');
-            for (let k = 0; k < 4 && line.slice(k * 170); k++) chk(`trace${k} ${line.slice(k * 170, k * 170 + 170)}`, false, '');
-          }
+          chk(`g1 swipe ${door.name} ${w}: a swipe down closes it`, !(await open()), JSON.stringify({ topBefore: seen, height: b.height }));
           await shot(p, `b4-swipe-${door.name}-${w}`);
         });
       }

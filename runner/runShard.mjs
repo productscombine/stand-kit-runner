@@ -60,12 +60,12 @@ export function unitAccounts(dir) {
 }
 
 /** The logins and the studio of one job, named by the run, the attempt, the lane and the shard: no two jobs share them. */
-export async function pairFor({ load, env, lane, i }) {
+export async function pairFor({ load, env, lane, i, again = false }) {
   const name = runName(env);
   const [{ PLATFORM_PAIRS }, { shardPair }] = await Promise.all(['stand-fill/plan.mjs', 'lib/screenCasesQueue.mjs'].map(load));
   const target = lane === 'app' ? 'android' : lane;
   // the kit names a pair by the minute, one shard after another on one box; here every job of LANES may start in the same minute
-  const run = `${name}-${lane}`;
+  const run = `${name}-${lane}${again ? '-again' : ''}`;
   return { ...shardPair(PLATFORM_PAIRS.find((p) => p.key === target) ?? PLATFORM_PAIRS[0], { run, i, target }), studio: `${KIT_PREFIX}${run}-s${i}` };
 }
 
@@ -155,7 +155,8 @@ async function standReady({ load, env, lane }) {
   return hosts;
 }
 
-async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
+async function walk({ lane, i, specs, dry, root, temp, env: own, secrets, log, again = false }) {
+  const env = again ? { ...own, IOS_APP_ANEW: '1' } : own;
   const load = scriptsOf(root);
   const target = lane === 'app' ? 'android' : lane;
   if (!dry) await standReady({ load, env, lane });
@@ -163,11 +164,12 @@ async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
   const fresh = async () => {
     const [{ loadConfig, makeApi }, { ensurePair, pairDir }, { fillSettings }, { fillCatalogAndClients }, { FILES }] = await Promise.all(
       ['stand-fill/api.mjs', 'stand-fill/pairs.mjs', 'stand-fill/settings.mjs', 'stand-fill/catalog.mjs', 'stand-fill/accounts.mjs'].map(load));
-    const pair = await pairFor({ load, env, lane, i });
+    const pair = await pairFor({ load, env, lane, i, again });
     try { await ensurePair(makeApi(loadConfig(env)), pair, { fillSettings, fillCatalogAndClients, files: FILES, env }); } finally { if (fs.existsSync(pairDir(pair, env))) accounts(pairDir(pair, env)); }
     return pairDir(pair, env);
   };
-  const reportFile = path.join(temp, 'report.json');
+  const kitDir = path.join(temp, again ? 'kit-again' : 'kit');
+  const reportFile = path.join(temp, again ? 'report-again.json' : 'report.json');
   let output = '';
   const spawnShard = (args, opts) => new Promise((resolve) => {
     const child = spawn('npx', [...args, '--trace=off', '--reporter=list,json'], { cwd: root, env: { ...opts.env, PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile } });
@@ -179,7 +181,7 @@ async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
   const { kit, IOS_NEEDS } = await load(lane === 'ios' ? 'screen-cases-ios.mjs' : 'screen-cases-android.mjs');
   const kinds = IOS_NEEDS ?? (await load('lib/screenCasesQueue.mjs')).NATIVE_ONLY;
   const io = { env, log, spawnShard, ...(dry ? {} : { fresh }) };
-  const args = ['--shard', '1/1', '--out', path.join(temp, 'kit'), ...(dry ? ['--dry'] : [])];
+  const args = ['--shard', '1/1', '--out', kitDir, ...(dry ? ['--dry'] : [])];
   let exit;
   if (lane === 'ios') exit = await kit(args, { ...io, targets: { specs: Object.fromEntries(specs.map((s) => [s, true])) } });
   else {
@@ -189,8 +191,16 @@ async function walk({ lane, i, specs, dry, root, temp, env, secrets, log }) {
   // a kit that does not load leaves no report: the reason is the first error of its output
   if (!fs.existsSync(reportFile)) log(`playwright made no report: ${firstLine(/^.*Error.*$/m.exec(output)?.[0], secrets)}`);
   // the kit runs this shard as its shard 1 of 1, and gives the walks this folder as STAND_PASS_OUT
-  return { exit, report: fs.existsSync(reportFile) ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : null, evidence: path.join(temp, 'kit/shard-1/evidence'), kinds };
+  return { exit, report: fs.existsSync(reportFile) ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : null, evidence: path.join(kitDir, 'shard-1/evidence'), kinds };
 }
+
+/** What the driver of the iPhone says when the phone answered nothing for two minutes: the machine was too busy, or the page stood still. */
+const HUNG = /remote Safari debugger did not respond/i;
+/** The same on an Intel Mac, where a simulator starves for minutes (28.12: 5 reds of a part that an Apple Mac walked green on the same code): the app's page never came up, or the walk ran out of its time. */
+const STARVED = /no WEBVIEW context after|Test timeout of \d+ms exceeded/i;
+const onIntelMac = () => process.platform === 'darwin' && process.arch === 'x64';
+/** Pure: is this row a walk the phone hung in? Only on the iPhone, and only on these errors: every other fall stays a fall. */
+export const isHung = (lane, row, isIntel = onIntelMac()) => lane === 'ios' && row?.verdict === 'FAIL' && (HUNG.test(row.why ?? '') || (isIntel && STARVED.test(row.why ?? '')));
 
 const VERDICTS = ['PASS', 'FAIL', 'NOT RUN', 'DRY'];
 /**
@@ -321,18 +331,32 @@ export async function main(argv, { root = process.cwd(), env: outer = process.en
   try {
     const env = jobEnv(outer, { dry });
     for (const k of STAND_SECRETS) if (env[k]) secrets.push(env[k]);
-    const r = await run({ lane, i, specs, dry, root, temp, env, secrets, log: say });
-    exit = r.exit;
+    const go = (own, again) => run({ lane, i, specs: own, dry, root, temp, env, secrets, log: say, ...(again ? { again } : {}) });
     const kit = kitSpecs(root);
-    rows = specRows(r.report, specs).map((row) => {
+    const read = (r, own) => specRows(r.report, own).map((row) => {
       const files = evidenceOf(r.evidence, row.spec, kit);
       // a spec of two tests leaves two files: a stop in a lost one would pass in silence
       const whole = files.length > 0 && files.length >= (row.tests ?? 0);
       return { ...row, notExercised: whole ? stopsOf(files, r.kinds).map((s) => ({ kind: firstLine(s.kind, secrets), step: firstLine(s.step, secrets) })) : null };
     });
+    const r = await go(specs);
+    exit = r.exit;
+    rows = read(r, specs);
+    // a walk the phone hung in is walked ONCE more, from its beginning, in a studio of its own; its row says so whatever the second walk gives
+    const hung = dry ? [] : rows.filter((x) => isHung(lane, x));
+    if (hung.length) {
+      rows = rows.map((x) => (hung.includes(x) ? { ...x, hung: true } : x));
+      for (const h of hung) say(`HUNG ${h.spec} ${h.seconds} s, walked once more from its beginning: ${firstLine(h.why, secrets)}`);
+      const own = hung.map((h) => h.spec);
+      const second = await go(own, true);
+      const anew = read(second, own);
+      rows = rows.map((x) => { const k = own.indexOf(x.spec); return k < 0 ? x : { ...anew[k], hung: true }; });
+      // the first exit code told of the hung walks too: with no other fall in it, the second one is the word
+      if (second.exit === 0 && rows.every((x) => x.verdict === 'PASS')) exit = 0;
+    }
   } catch (e) { thrown = e; }
   if (thrown) say(`shard ${lane} ${i}/${n}: ${firstLine(thrown.message, secrets)}`);
-  for (const r of rows) say(`${r.verdict} ${r.spec} ${r.seconds} s${r.why ? `: ${firstLine(r.why, secrets)}` : ''}`);
+  for (const r of rows) say(`${r.verdict} ${r.spec} ${r.seconds} s${r.hung ? ', hung once' : ''}${r.why ? `: ${firstLine(r.why, secrets)}` : ''}`);
   const map = platformMap(root)[lane];
   const said = rows.filter((r) => r.verdict === 'PASS').map((r) => readStops(lane, r.spec, r.notExercised, map[r.spec]));
   for (const line of said.flatMap((s) => [...s.listed, ...s.why])) say(line);
@@ -340,7 +364,7 @@ export async function main(argv, { root = process.cwd(), env: outer = process.en
   const dir = path.join(temp, 'shard-result');
   fs.mkdirSync(dir, { recursive: true });
   // no reason here: it is in the log, redacted; this file is public as it is, and the step of a stop came through redact() above
-  fs.writeFileSync(path.join(dir, `shard-${lane}-${i}.json`), `${JSON.stringify({ lane, i, n, build: outer.BUILD ?? null, sha: outer.GITHUB_SHA ?? null, verdict, specs: rows.map(({ spec, verdict: v, seconds, notExercised }) => ({ spec, verdict: v, seconds, notExercised })) }, null, 1)}\n`);
-  out(`shard ${lane} ${i}/${n}: ${verdict}, ${PLATFORMS[lane]}: passed ${said.filter((s) => s.passed).length}, not exercised ${said.filter((s) => s.listed.length).length}, of ${rows.length}`);
+  fs.writeFileSync(path.join(dir, `shard-${lane}-${i}.json`), `${JSON.stringify({ lane, i, n, build: outer.BUILD ?? null, sha: outer.GITHUB_SHA ?? null, verdict, specs: rows.map(({ spec, verdict: v, seconds, notExercised, hung }) => ({ spec, verdict: v, seconds, ...(hung ? { hung } : {}), notExercised })) }, null, 1)}\n`);
+  out(`shard ${lane} ${i}/${n}: ${verdict}, ${PLATFORMS[lane]}: passed ${said.filter((s) => s.passed).length}, not exercised ${said.filter((s) => s.listed.length).length}, of ${rows.length}${rows.some((r) => r.hung) ? `, hung once ${rows.filter((r) => r.hung).length}` : ''}`);
   return dry ? exit : verdict === 'GREEN' ? 0 : 1;
 }

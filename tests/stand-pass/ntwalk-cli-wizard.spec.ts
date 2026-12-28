@@ -38,7 +38,12 @@ test('cli-wizard web', async ({ app: p }) => {
   const owner = pairOwner();
   await orderWalk(p, 'cli-wizard', owner, async (w) => {
     const sfx = String(Date.now()).slice(-7), last = `Дважды${sfx}`;
-    const step = async (n: number) => w.ok(`the screen says «Шаг ${n} из 4»`, (await w.text()).includes(`Шаг ${n} из 4`), (await w.text()).slice(0, 200));
+    // the form is lazy: on a slow phone its first words come seconds after the address (iPhone run 52246617650 read an empty page 3 s after it opened)
+    const step = async (n: number) => {
+      let t = await w.text();
+      for (const until = Date.now() + 20_000; !t.includes(`Шаг ${n} из 4`) && Date.now() < until; t = await w.text()) await p.waitForTimeout(500);
+      await w.ok(`the screen says «Шаг ${n} из 4»`, t.includes(`Шаг ${n} из 4`), t.slice(0, 200));
+    };
     const next = async () => { await leaveField(p); await p.getByRole('button', { name: /Далее/ }).first().click(); };
     await go(p, '/clients'); await go(p, '/clients/create');
     await step(1);

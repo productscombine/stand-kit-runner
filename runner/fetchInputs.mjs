@@ -55,18 +55,30 @@ export function personOf({ lane, only, runId, attempt, key }) {
   return { run, key: crypto.createHmac('sha256', key).update(`person:${run}`).digest('hex') };
 }
 
-/** Fetch the files of a lane into `dir`; `copy` is the source sha of the checkout the job runs from. Every error names a file or a setting, never a value or the address. */
-export async function fetchInputs({ lane, build, url, key, dir, copy, get = fetch, log = console.log }) {
+const ASK_AGAIN_MS = 20_000;
+const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+/**
+ * Fetch the files of a lane into `dir`; `copy` is the source sha of the checkout the job runs from. `waitMs`: how long a file that is not there yet (HTTP 404)
+ * is asked for again: a job may stand in the line for its machine before its build is made. Every error names a file or a setting, never a value or the address.
+ */
+export async function fetchInputs({ lane, build, url, key, dir, copy, waitMs = 0, get = fetch, log = console.log, now = Date.now, sleep = pause }) {
   const names = LANE_FILES[lane];
   if (!names) throw new Error(`inputs: no lane «${lane}»`);
   if (!BUILD_RE.test(build ?? '')) throw new Error('inputs: the build name may hold letters, digits, dot, dash and underscore only');
   const unset = [['STAND_INPUTS_URL', url], ['STAND_INPUTS_KEY', key]].filter(([, v]) => !v).map(([k]) => k);
   if (unset.length) throw new Error(`inputs: not set in the settings of this repository: ${unset.join(', ')} (a fork has neither): nothing was run`);
   if (!/^https:\/\//.test(url)) throw new Error('inputs: STAND_INPUTS_URL is not an https address: the key is not sent');
+  const till = now() + waitMs;
   const read = async (name) => {
     let res;
     // a redirect is refused: the key goes to the configured host only
     try { res = await get(`${url.replace(/\/+$/, '')}/${build}/${name}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error' }); } catch { throw new Error(`inputs: ${name}: no answer, or a redirect`); }
+    if (res.status === 404 && now() < till) {
+      log(`inputs: ${name} is not there yet, asked again for ${Math.ceil((till - now()) / 60_000)} min more`);
+      await sleep(ASK_AGAIN_MS);
+      return read(name);
+    }
     if (!res.ok) throw new Error(`inputs: ${name}: HTTP ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   };
@@ -89,7 +101,7 @@ export async function main([lane], { root = process.cwd(), env = process.env, ou
   if (!env.RUNNER_TEMP) throw new Error('inputs: RUNNER_TEMP is not set');
   const dir = path.join(env.RUNNER_TEMP, 'stand-inputs');
   const copy = copySha(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: root, encoding: 'utf8' }));
-  await fetchInputs({ lane, build: env.BUILD, url: env.STAND_INPUTS_URL, key: env.STAND_INPUTS_KEY, dir, copy, get, log: out });
+  await fetchInputs({ lane, build: env.BUILD, url: env.STAND_INPUTS_URL, key: env.STAND_INPUTS_KEY, dir, copy, waitMs: (Number(env.INPUTS_WAIT_S) || 0) * 1000, get, log: out });
   const stand = parseStandEnv(fs.readFileSync(path.join(dir, 'stand.env'), 'utf8'));
   // GitHub takes these lines as commands and prints none of them; later lines of the job show *** for each value
   for (const k of STAND_SECRETS) if (stand[k]) out(`::add-mask::${stand[k]}`);

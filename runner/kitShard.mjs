@@ -213,6 +213,9 @@ export function readStops(lane, spec, notExercised, kinds = []) {
 
 const COULD_NOT = 'could not check';
 
+/** Pure: the line of a walk the phone hung in: a pass after it is a pass, and is never told in silence. */
+export const hungLine = (lane, { spec, verdict }) => `HUNG ONCE ON ${PLATFORMS[lane]}: ${spec}, walked again from its beginning: ${verdict}`;
+
 /** Pure: one spec of a named run on one lane: { word, seconds, notes, red }. `own` = the reports of its job, `kinds` = the stops its case may have. */
 function namedRow({ own, lane, spec, n, build, sha, kinds }) {
   const not = (why) => ({ word: 'NOT RUN', seconds: 0, notes: [why], red: true });
@@ -220,8 +223,8 @@ function namedRow({ own, lane, spec, n, build, sha, kinds }) {
   const [r] = own;
   if (r.n !== n || r.build !== build || r.sha !== sha) return not('the report is of another run, build or copy of the kit');
   if (!Array.isArray(r.specs) || r.specs.length !== 1 || r.specs[0]?.spec !== spec) return not('the report of its job is not of this spec');
-  const { verdict, seconds, notExercised } = r.specs[0];
-  const row = (word, notes, red) => ({ word, seconds: Number.isFinite(seconds) ? seconds : 0, notes, red });
+  const { verdict, seconds, notExercised, hung } = r.specs[0];
+  const row = (word, notes, red) => ({ word, seconds: Number.isFinite(seconds) ? seconds : 0, notes: [...(hung ? [hungLine(lane, r.specs[0])] : []), ...notes], red });
   if (verdict !== 'PASS') return row(verdict === 'FAIL' ? 'FAIL' : 'NOT RUN', [], true);
   const said = readStops(lane, spec, notExercised, kinds);
   if (said.why.length) return row(COULD_NOT, said.why, true);
