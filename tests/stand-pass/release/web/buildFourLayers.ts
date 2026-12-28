@@ -154,6 +154,7 @@ test(`build4 layers ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-order
           await drag(Math.min(b.height - 20, 420), 16);
           chk(`g1 swipe ${door.name} ${w}: a swipe down closes it`, !(await open()), JSON.stringify({ topBefore: seen, height: b.height}));
           if (await open()) {
+            chk(`now ${path_(p)} n=${await layer().count()} ${(await layer().first().innerText()).replace(/\s+/g, ' ').slice(0, 130)}`, false, '');
             const raw = await p.evaluate(() => (window as any).__swipe as [string, number, number, number, string, number][]);
             const short: Record<string, string> = { pointerdown: 'PD', pointermove: 'm', pointerup: 'PU', pointercancel: 'PC', pointerout: 'PO', lostpointercapture: 'LC', dragstart: 'DS', selectstart: 'SS', contextmenu: 'CM', mouseup: 'MU', before: 'B' };
             const line = raw.filter((x, n) => x[0] !== 'pointermove' || n < 6 || n % 5 === 0).map((x) => `${short[x[0]]}${x[1]}t${x[2]}s${x[3]}${x[0] === 'pointermove' ? '' : x[4]}y${x[5] ?? ''}`).join(' ');
