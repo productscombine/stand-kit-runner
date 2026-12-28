@@ -73,13 +73,13 @@ export function appContext(list: Context[]): string | null {
 }
 
 /** Switch to the app's WEBVIEW context: Appium lists it once the WKWebView is inspectable (a Debug build). */
-export async function webviewContext(driver: Session['driver'], { timeoutMs = 90_000, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = {}): Promise<string> {
+export async function webviewContext(driver: Session['driver'], { timeoutMs = 300_000 /* an Intel Mac of GitHub showed no page after 90 s (run 52250080310) */, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now = Date.now } = {}): Promise<string> {
   if (!driver.getContexts || !driver.switchContext) throw new Error('ios: the WebDriver client has no getContexts/switchContext (an Appium session is needed)');
-  const end = now() + timeoutMs;
+  const from = now(), end = from + timeoutMs;
   for (;;) {
     const list = ((await driver.getContexts()) as Array<string | Context>).map((c) => (typeof c === 'string' ? { id: c } : c));
     const web = appContext(list);
-    if (web) { await driver.switchContext(web); return web; }
+    if (web) { await driver.switchContext(web); const took = Math.round((now() - from) / 1000); if (took >= 10) console.log(`ios: the page of the app came after ${took} s`); return web; }
     if (now() >= end) throw new Error(`ios: no WEBVIEW context after ${timeoutMs} ms (contexts: ${list.map((c) => [c.id, c.url].filter(Boolean).join(' ')).join(', ') || 'none'}); a Debug build makes the WKWebView inspectable`);
     await sleep(1000);
   }
