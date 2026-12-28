@@ -276,10 +276,18 @@ jobs:
           # Appium logs the text it types, passwords too: its log stays on this machine
           nohup appium --address 127.0.0.1 --port 4723 --keep-alive-timeout 1800 --default-capabilities "{\"appium:usePreinstalledWDA\":true,\"appium:prebuiltWDAPath\":\"$RUNNER_TEMP/wda/Build/Products/Debug-iphonesimulator/WebDriverAgentRunner-Runner.app\"}" > "$RUNNER_TEMP/appium.log" 2>&1 &
           for _ in $(seq 1 60); do curl -fs "$APPIUM_URL/status" > /dev/null && break; sleep 2; done
+          ( for i in 1 2 3 4 5 6 7 8; do sleep 60; xcrun simctl io booted screenshot "$RUNNER_TEMP/shot-$i.png" >/dev/null 2>&1; date -u +"shot $i %TZ load $(sysctl -n vm.loadavg)"; done ) &
           code=0; node runner/cli.mjs shard ios "${{ matrix.shard }}/${{ needs.plan.outputs.n || 5 }}" || code=$?
           # how the driver started and nothing after it: no typed text is in these lines
-          grep -nE "Launching WebDriverAgent|Installing prebuilt WDA|WebDriverAgent (is|has|successfully)|Unable to (start|launch)|did not finish booting|session created successfully|Unrecognized|not supported" "$RUNNER_TEMP/appium.log" | cut -c1-260 | head -12 || true
+          grep -nE "Launching WebDriverAgent|Installing prebuilt WDA|WebDriverAgent (is|has|successfully)|Unable to (start|launch)|did not finish booting|session created successfully|Unrecognized|not supported|[Rr]emote [Dd]ebugger|[Ww]eb [Ii]nspector|No apps|Connected to|page array" "$RUNNER_TEMP/appium.log" | cut -c1-260 | head -60 || true
           exit $code
+      - name: Keep the pictures of the first minutes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: intel-shots
+          path: ${{ runner.temp }}/shot-*.png
+          overwrite: true
       - name: Upload the shard's report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
