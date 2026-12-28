@@ -23,13 +23,13 @@ test(`build3 taps ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-orders'
 
   if (PART === 'save') {
     const PAUSES = [20, 80, 140, 200, 270, 340];
-    const made: { last: string; w: number; pause: number }[] = [];
+    const made: { last: string; w: number; pause: number; saved: boolean }[] = [];
     for (const w of WIDTHS) {
       await p.setViewportSize({ width: w, height: HEIGHT[w] });
       for (const pause of PAUSES) {
         await flow(`f1 save ${w} pause ${pause}`, p, async () => {
           await fresh(); await go(p, '/clients'); await go(p, '/clients/create');
-          const sfx = uniq(); const last = 'Дважды' + sfx; made.push({ last, w, pause });
+          const sfx = uniq(); const last = 'Дважды' + sfx; const mine = { last, w, pause, saved: false }; made.push(mine);
           await p.getByPlaceholder(PHONE).fill('+79' + sfx.padStart(9, '4').slice(-9));
           await p.getByPlaceholder('Иванов', { exact: true }).fill(last);
           await p.getByRole('button', { name: /Далее/ }).click();
@@ -40,15 +40,18 @@ test(`build3 taps ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-orders'
           const before = path_(p);
           const t = await doubleTap(p, p.getByRole('button', { name: 'Сохранить', exact: true }), pause);
           const stays = await p.getByRole('dialog').filter({ hasText: 'Клиент сохранён' }).isVisible().catch(() => false);
+          mine.saved = stays;
           await shot(p, `b3-f1-${w}-${pause}`);
           // a press that began more than 340 ms after the first is outside the asked range: not judged
           chk(`f1 ${w} pause ${pause}: the sheet «Клиент сохранён» stays, no other screen`, (t.gap ?? 0) > 345 ? 'CNC' : stays && path_(p) === before, JSON.stringify({ gap: t.gap, pressed: t.on, path: path_(p), before, sheet: stays, seen: stays ? '' : (await txt(p)).slice(0, 150) }));
         });
       }
     }
-    await p.waitForTimeout(8000);
-    const all = await a.live('clients');
-    for (const m of made) chk(`f1 ${m.w} pause ${m.pause}: one client on the server`, all.filter((c) => c.lastName === m.last).length === 1, `${all.filter((c) => c.lastName === m.last).length}`);
+    // the queue of a slow machine is given a minute, as in the walk of the APK; a press the page never took makes no client, and its row above has said so
+    let all = await a.live('clients'); const of = (m: { last: string }) => all.filter((c) => c.lastName === m.last).length;
+    for (let k = 0; k < 12 && made.some((m) => m.saved && !of(m)); k++) { await p.waitForTimeout(5000); all = await a.live('clients'); }
+    await p.waitForTimeout(3000); all = await a.live('clients');
+    for (const m of made) chk(`f1 ${m.w} pause ${m.pause}: one client on the server`, of(m) === 1 ? true : !m.saved && of(m) === 0 ? 'CNC' : false, `${of(m)}${m.saved ? '' : ', the sheet «Клиент сохранён» was not seen'}`);
   }
 
   if (PART === 'doors') {

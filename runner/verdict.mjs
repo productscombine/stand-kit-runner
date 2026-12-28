@@ -8,7 +8,7 @@
 // A run of some lanes only (LANES of the job) is never GREEN: when all it walked passed, its word is PART.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LANES, PLATFORMS, RELEASE_LANES, RUN_LANES, laneSpecs, lanesOf, platformMap, readStops, readWeights, releaseKit, splitShards, unitKey, unitOf } from './kitShard.mjs';
+import { LANES, PLATFORMS, RELEASE_LANES, RUN_LANES, hungLine, laneSpecs, lanesOf, platformMap, readStops, readWeights, releaseKit, splitShards, unitKey, unitOf } from './kitShard.mjs';
 import { redact } from './redact.mjs';
 import { openText } from './runShard.mjs';
 import { walkJobs } from './waiting.mjs';
@@ -90,6 +90,7 @@ export function judge({ results, expected, jobs, build, sha, lanes = Object.keys
       const bad = rows.filter((s) => s.verdict !== 'PASS');
       for (const s of rows) {
         walked.add(s.spec);
+        if (s.hung) notExercised.push(hungLine(lane, s));
         if (s.verdict !== 'PASS') continue;
         const said = readStops(lane, s.spec, s.notExercised, full[s.spec]);
         if (said.passed) passed.add(s.spec);

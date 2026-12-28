@@ -89,8 +89,16 @@ async function cleanRelease({ lane, i, root, env, temp, secrets }) {
 }
 
 async function clean({ lane, i, root, env }) {
-  const { load, cfg, api, PAIR_FILES, pairDir, studioMeOrNone } = await standOf({ root, env });
-  const pair = await pairFor({ load, env, lane, i });
+  const stand = await standOf({ root, env });
+  // an iPhone job may have made a second studio, for the walks the phone hung in; one that cannot go does not keep the other
+  let gone = 0; let fault = null;
+  for (const again of lane === 'ios' ? [false, true] : [false]) try { gone += await cleanPair(stand, { lane, i, env, again }); } catch (e) { fault ??= e; }
+  if (fault) throw fault;
+  return gone;
+}
+
+async function cleanPair({ load, cfg, api, PAIR_FILES, pairDir, studioMeOrNone }, { lane, i, env, again }) {
+  const pair = await pairFor({ load, env, lane, i, again });
   const file = path.join(pairDir(pair, env), `${PAIR_FILES.owner}.json`);
   if (!fs.existsSync(file)) return 0;
   const { email, password } = JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -13,7 +13,9 @@ import { buildOrder, pullLib, pushOrder } from '../../../../scripts/stand-fill/o
 const PART = process.env.P16_PART || 'doors';
 const WIDTHS = process.env.P16_WIDTHS ? process.env.P16_WIDTHS.split(',').map(Number) : walkWidths([320, 360, 390, 412]);
 const ONLY = (process.env.P16_DOORS || '').split(',').filter(Boolean);
-const LAYER = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+// The first-open hint of an orders view is a layer too, and by its law it waits until every other one has closed: it is no sheet left open.
+const NO_HINT = ':not(:has([data-testid="board-hint"]))';
+const LAYER = `[role="dialog"][data-state="open"]${NO_HINT}, [role="alertdialog"][data-state="open"]${NO_HINT}`;
 
 test(`build4 layers ${PART} ${ENG}`, { tag: ['@screens-clients', '@screens-orders', '@screens-settings'] }, async () => {
   test.setTimeout(3_500_000);
