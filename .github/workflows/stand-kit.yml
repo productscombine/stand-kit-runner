@@ -41,13 +41,18 @@ on:
         default: intel
         type: choice
         options: [intel, arm]
+      part:
+        description: "empty, or one part (1 to 5) of the iPhone lane alone, with lanes=ios: the job is the verdict"
+        default: ''
+        type: choice
+        options: ['', '1', '2', '3', '4', '5']
 
 permissions:
   contents: read
 
 concurrency:
   # a run of named specs never waits for a full run of the build, nor takes its place in the queue; the same build asks for Apple Macs beside Intel ones
-  group: stand-kit-${{ inputs.build }}${{ inputs.only != '' && format('-only-{0}', github.run_id) || '' }}${{ inputs.mac == 'arm' && '-arm' || '' }}
+  group: stand-kit-${{ inputs.build }}${{ inputs.only != '' && format('-only-{0}', github.run_id) || '' }}${{ inputs.mac == 'arm' && '-arm' || '' }}${{ inputs.part != '' && format('-part-{0}', inputs.part) || '' }}
   cancel-in-progress: false
 
 env:
@@ -220,7 +225,7 @@ jobs:
       # all five: three at once made two waves, and the second stood behind our own line and not behind the one of GitHub (28.12)
       max-parallel: 5
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards || '[1, 2, 3, 4, 5]') }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards || inputs.part != '' && format('[{0}]', inputs.part) || '[1, 2, 3, 4, 5]') }}
     env:
       IOS_BUNDLE_ID: pw.izzi.crm
       APPIUM_URL: http://127.0.0.1:4723
@@ -235,7 +240,8 @@ jobs:
         # Spotlight reads every file the next steps write; nothing here searches by it
         run: sudo mdutil -a -i off || true
       - name: Boot a simulator of its own
-        # first of all: a new phone does its first work for minutes, and it does it beside the installs and the build of the driver
+        # first of all on an Apple Mac: a new phone does its first work for minutes, and it does it beside the installs and the build of the driver
+        if: ${{ inputs.mac == 'arm' }}
         run: |
           runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
           udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
@@ -257,6 +263,14 @@ jobs:
           date -u +%TZ
           app="$RUNNER_TEMP/wda/Build/Products/Debug-iphonesimulator/WebDriverAgentRunner-Runner.app"
           ls "$app" | head -20; lipo -archs "$app/WebDriverAgentRunner-Runner"
+      - name: Boot a simulator of its own on an Intel Mac
+        # after the driver there: beside a phone just made the installs took 14 minutes in place of 2 to 6 (52289004845)
+        if: ${{ inputs.mac != 'arm' }}
+        run: |
+          runtime="$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter((x)=>/iOS/.test(x.name)).sort((a,b)=>a.version.localeCompare(b.version,undefined,{numeric:true})).pop();console.log(r.identifier)')"
+          udid="$(xcrun simctl create "kit-${{ matrix.shard }}" "iPhone 16" "$runtime")"
+          xcrun simctl boot "$udid"
+          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
       - name: Fetch the closed inputs
         # a part may stand in the line for a Mac before its build is made: it takes the build here, and waits up to 15 minutes for it
         env:
@@ -293,6 +307,12 @@ jobs:
             sleep 20
           done
           echo "the phone was waited for $((SECONDS - from)) s, load $load"
+          # a busy phone said «installed» and then knew no such app (52289004845): asked before the walk, and put on again
+          for _ in 1 2 3; do
+            if xcrun simctl get_app_container "$IOS_UDID" "$IOS_BUNDLE_ID" > /dev/null 2>&1; then echo "the app is on the phone"; exit 0; fi
+            echo "the phone does not know the app: put on again"; xcrun simctl install "$IOS_UDID" "$IOS_APP_PATH"; sleep 10
+          done
+          xcrun simctl get_app_container "$IOS_UDID" "$IOS_BUNDLE_ID" > /dev/null
       - name: Walk the shard on the simulator
         run: |
           # Appium logs the text it types, passwords too: its log stays on this machine
@@ -452,7 +472,8 @@ jobs:
   verdict:
     name: Verdict
     needs: [plan, web, app, ios, release-web, release-app]
-    if: always()
+    # one part alone is its own verdict: here the other four would be missing
+    if: ${{ always() && inputs.part == '' }}
     runs-on: ubuntu-24.04
     # a part a laptop took is waited for up to 120 minutes from its claim (REPORT_MS of runner/claim.mjs)
     timeout-minutes: 135
