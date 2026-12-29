@@ -1,0 +1,36 @@
+# One closed run (closed-build-2712). Started by hand of our own code only. Nothing of what it plays is said here or in its log: the pack
+# comes encrypted, the result and the full log go back encrypted. No artifact, no cache, no summary: those can be read from outside.
+name: closed-run
+run-name: closed run ${{ inputs.request }}
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: linux or mac
+        required: true
+        type: choice
+        options: [linux, mac]
+      request:
+        description: the caller's request id, so its own command finds this run
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  closed:
+    runs-on: ${{ inputs.machine == 'mac' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: play
+        env:
+          TICKET: ${{ inputs.machine == 'mac' && secrets.CLOSED_TICKET_MAC || secrets.CLOSED_TICKET_LINUX }}
+        run: node runner/closedRun.mjs go
+      - name: wipe
+        if: always()
+        run: node runner/closedRun.mjs wipe
